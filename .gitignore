@@ -16,3 +16,5 @@ nic-switch_x64.log
 *.pem
 *.key
 *.cer
+*.tlh
+*.tli

@@ -2,12 +2,21 @@
 
 日期為 2026-12-18 至 2026-12-23。版本號為建置時間 `YYYYMMDD_HHMMSS`。
 
-## 20261223_150800（Release `v20261223_150800`）
+## 20261223_152855（Release `v20261223_152855`）
+- **佈景主題**：右上角新增下拉選單，10 組淺色／深色配色即時切換，存於設定檔 `<Theme>`；預設「清爽辦公（淺）」
+- **介面美化**：圓角卡片、按鈕／選單四種狀態、清單與頁籤自繪、數字欄位等寬字型、雙緩衝
+- **高 DPI**：Per-Monitor V2
+- **修正**：底部狀態列先前一直被隱藏，現在會顯示操作結果
+- **說明文字**：環境檢查訊息與 `--help` 的提示改用命令提示字元寫法（`start /wait`）
+- **SHA-256**：`dfa527207dc363407eed0a2cb45cd402ab20eaafad4c2f2e73554293b966e72d`（Release 附 `nic-switch_x64.exe.sha256`）
+- 實際以系統管理員執行時的滑鼠操作、跨螢幕 DPI、系統匣與 Wi-Fi 連線待使用者驗證
+
+## 20261223_150800（已被取代）
 - **版權頁**：移除「作者」列，其餘列上移
 - **檔案資訊**：新增 `CompanyName`、`InternalName`、`LegalCopyright`
 - **數位簽章**：以自簽憑證 `CN=nic-switch_x64` 簽章（SHA-256，DigiCert 時間戳記）
 - **SHA-256**：`7ee5f01527644565d6bb02e26e012dd3709e2baaaccdd118eb5c170999eca85a`（Release 附 `nic-switch_x64.exe.sha256`）
-- **建置**：`build.bat` 不再使用 PowerShell（版本號改由 `tools/timestamp.cpp` 產生）、以 `vswhere` 尋找 Visual Studio、自動簽章與產生雜湊；移除 `tools/make-ico.ps1`；`network-tree.svg` 移至 `res/`
+- **建置**：`build.bat` 版本號改由 `tools/timestamp.cpp` 產生、以 `vswhere` 尋找 Visual Studio、自動簽章與產生雜湊；移除舊的圖示產生指令稿；`network-tree.svg` 移至 `res/`
 - 版權頁畫面效果待使用者驗證
 
 ## 20261219_115802（已被取代）

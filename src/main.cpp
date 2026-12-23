@@ -19,6 +19,8 @@
 using std::min; using std::max;   // gdiplus.h 需要（NOMINMAX）
 #include <shlwapi.h>
 #include <gdiplus.h>
+#include <uxtheme.h>
+#include <dwmapi.h>
 #pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "comctl32.lib")
@@ -32,6 +34,8 @@ using std::min; using std::max;   // gdiplus.h 需要（NOMINMAX）
 #pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "uxtheme.lib")
+#pragma comment(lib, "dwmapi.lib")
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #ifndef APP_VER
 #define APP_VER L"dev"
@@ -41,7 +45,7 @@ using std::wstring; using std::vector;
 enum { ID_TAB = 100, ID_LIST, ID_DETAIL, ID_HELP, ID_APPLYSEL, ID_BTN_APPLY, ID_BTN_ENABLE, ID_BTN_DISABLE, ID_BTN_REFRESH,
        ID_P_SEL, ID_P_NAME, ID_P_DHCP, ID_P_IP, ID_P_MASK, ID_P_GW, ID_P_DNS1, ID_P_DNS2, ID_P_SAVE, ID_P_ADD, ID_P_DEL,
        ID_S_LIST, ID_S_ACT, ID_S_EN, ID_S_NIC, ID_S_PROF, ID_S_MODE, ID_S_DAY, ID_S_HH, ID_S_MM, ID_S_ADD, ID_S_UPD, ID_S_DEL,
-       ID_O_AUTO, ID_STATUS, ID_TM_POLL = 900, ID_TM_SCHED, ID_TM_TRAF, ID_TM_BLINK, ID_TRAY_SHOW = 950, ID_TRAY_EXIT };
+       ID_O_AUTO, ID_STATUS, ID_THEME, ID_TM_POLL = 900, ID_TM_SCHED, ID_TM_TRAF, ID_TM_BLINK, ID_TRAY_SHOW = 950, ID_TRAY_EXIT };
 const UINT WM_TRAY = WM_APP + 1;
 
 struct Prof { wstring name, ip, mask, gw, dns1, dns2; bool dhcp = true; };
@@ -60,12 +64,156 @@ static bool AnySched() { for (auto& x : g_sch) if (x.en) return true; return fal
 static vector<Nic> g_nics;
 static wstring g_sig, g_cfg;
 static HWND g_wnd, g_tab, g_list, g_status;
-static HFONT g_font, g_fontBig;
-static vector<std::pair<HWND, int>> g_ctl;
-static vector<HWND> g_cpText;   // 版權頁的內容控制項（黑色字）
-static std::map<int, COLORREF> g_btnClr;
-static const COLORREF g_tabClr[6] = { RGB(0,120,215), RGB(16,137,62), RGB(202,80,16), RGB(136,23,152), RGB(0,130,153), RGB(160,110,0) };
+enum { CK_PLAIN, CK_EDIT, CK_LIST, CK_COMBO }; enum { R_LABEL, R_TEXT };
+struct Ctl { HWND h; int pg; RECT r; int kind; HFONT* f; int role; };   // r：96 DPI 邏輯座標；pg = -1 永遠顯示
+static vector<Ctl> g_ctl;
+enum BtnKind { BK_PRIMARY = 1, BK_OK, BK_WARN, BK_DEL, BK_SLATE };
+static std::map<int, int> g_btnClr;   // 控制項 ID → BtnKind
 static NOTIFYICONDATAW g_nid;
+
+// ---------- 佈景主題 ----------
+// 全部配色集中於此（程式其他地方不得寫死主題色）
+struct Theme { const wchar_t* name; bool dark; COLORREF bg, card, border, text, sub, accent, tab[6], primary, slate; };
+static constexpr COLORREF Hex(unsigned v) { return ((v >> 16) & 0xFF) | (v & 0xFF00) | ((v & 0xFF) << 16); }   // 0xRRGGBB → COLORREF
+static const Theme THEMES[] = {
+    { L"清爽辦公（淺）", false, Hex(0xF4F6F9), Hex(0xFFFFFF), Hex(0xCBD5E1), Hex(0x1E293B), Hex(0x475569), Hex(0x2563EB),
+      { Hex(0x2563EB), Hex(0x0D7A5F), Hex(0xB45309), Hex(0x7E3AA0), Hex(0x0E7490), Hex(0xB23A48) }, Hex(0x2563EB), Hex(0x64748B) },
+    { L"護眼紙張（淺）", false, Hex(0xF5F3EF), Hex(0xFFFFFF), Hex(0xCBD5E1), Hex(0x292524), Hex(0x57534E), Hex(0x0F766E),
+      { Hex(0x0F766E), Hex(0x4D7C0F), Hex(0xB45309), Hex(0x86469C), Hex(0x0369A1), Hex(0xAA3E3E) }, Hex(0x0F766E), Hex(0x78716C) },
+    { L"極簡冷灰（淺）", false, Hex(0xEEF2F6), Hex(0xFFFFFF), Hex(0xCBD5E1), Hex(0x0F172A), Hex(0x475569), Hex(0x0284C7),
+      { Hex(0x0284C7), Hex(0x337864), Hex(0xA16207), Hex(0x6366F1), Hex(0x155E75), Hex(0x9F465A) }, Hex(0x0284C7), Hex(0x64748B) },
+    { L"晨霧鼠尾草（淺）", false, Hex(0xF2F6F4), Hex(0xFFFFFF), Hex(0xCBD5E1), Hex(0x1B2B25), Hex(0x4A6158), Hex(0x059669),
+      { Hex(0x059669), Hex(0x2F6690), Hex(0xA16207), Hex(0x7E3AA0), Hex(0x0E7490), Hex(0xA8475A) }, Hex(0x2F6690), Hex(0x64748B) },
+    { L"溫潤砂岩（淺）", false, Hex(0xF8F4F0), Hex(0xFFFFFF), Hex(0xD6D3D1), Hex(0x2E231C), Hex(0x615247), Hex(0xC2410C),
+      { Hex(0xC2410C), Hex(0x4D7C0F), Hex(0x0F766E), Hex(0x7E3AA0), Hex(0x0369A1), Hex(0x9F1D5A) }, Hex(0x2F6690), Hex(0x78716C) },
+    { L"霧面薰衣（淺）", false, Hex(0xF5F3F8), Hex(0xFFFFFF), Hex(0xCBD5E1), Hex(0x241E30), Hex(0x574D68), Hex(0x6D28D9),
+      { Hex(0x6D28D9), Hex(0x0D7A5F), Hex(0xB45309), Hex(0x2F6690), Hex(0x0E7490), Hex(0xB23A48) }, Hex(0x6D28D9), Hex(0x6B6480) },
+    // 深色主題的邊框：白色 10% 預先與卡片色混合
+    { L"沉穩石墨（深）", true, Hex(0x1E222A), Hex(0x282C34), Hex(0x3E4148), Hex(0xE2E8F0), Hex(0x94A3B8), Hex(0x38BDF8),
+      { Hex(0x38BDF8), Hex(0x5EC8A8), Hex(0xE8A25C), Hex(0xC4A1F0), Hex(0x5FC4D8), Hex(0xF092A0) }, Hex(0x38BDF8), Hex(0xA3B1C6) },
+    { L"柔和深綠（深）", true, Hex(0x1A201E), Hex(0x232B28), Hex(0x39403E), Hex(0xE2ECE9), Hex(0x9BB0A8), Hex(0x34D399),
+      { Hex(0x34D399), Hex(0xB8CC6A), Hex(0xE8A25C), Hex(0xC4A1F0), Hex(0x5FC4D8), Hex(0xF092A0) }, Hex(0x7CB7F5), Hex(0xA3B1C6) },
+    { L"午夜深藍（深）", true, Hex(0x141B29), Hex(0x1D273B), Hex(0x343D4F), Hex(0xE2E8F0), Hex(0x94A3B8), Hex(0x60A5FA),
+      { Hex(0x60A5FA), Hex(0x5EC8A8), Hex(0xE8A25C), Hex(0xC4A1F0), Hex(0x5FC4D8), Hex(0xF092A0) }, Hex(0x60A5FA), Hex(0xA3B1C6) },
+    { L"暖炭琥珀（深）", true, Hex(0x1F1D1B), Hex(0x2A2724), Hex(0x3F3D3A), Hex(0xEFECE6), Hex(0xA8A29E), Hex(0xF59E0B),
+      { Hex(0xF59E0B), Hex(0x5EC8A8), Hex(0xB8CC6A), Hex(0xC4A1F0), Hex(0x5FC4D8), Hex(0xF092A0) }, Hex(0x7CB7F5), Hex(0xA3B1C6) },
+};
+static const int THEME_N = (int)(sizeof THEMES / sizeof THEMES[0]);
+static int g_theme = 0;
+static const Theme& T() { return THEMES[g_theme]; }
+static const COLORREF LOGO_PLATE = Hex(0xF0F0F0);   // 深色主題下 logo／圖示的淺色襯底
+// 狀態色依淺色／深色主題自動對應
+static COLORREF COk()   { return T().dark ? Hex(0x4ADE80) : Hex(0x16A34A); }
+static COLORREF CWarn() { return T().dark ? Hex(0xFBBF24) : Hex(0xD97706); }
+static COLORREF CDel()  { return T().dark ? Hex(0xF87171) : Hex(0xDC2626); }
+static COLORREF CBlue() { return T().dark ? Hex(0x60A5FA) : Hex(0x2563EB); }   // 上傳與「已儲存」在所有主題都維持藍色
+// 實色底上的文字：依亮度選黑或白以保對比
+static COLORREF OnColor(COLORREF c) {
+    auto lin = [](int v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); };
+    double y = 0.2126 * lin(GetRValue(c)) + 0.7152 * lin(GetGValue(c)) + 0.0722 * lin(GetBValue(c));
+    return y > 0.30 ? Hex(0x111111) : Hex(0xFFFFFF);
+}
+// 混色：pct% 的 a 加上其餘的 b
+static COLORREF Mix(COLORREF a, COLORREF b, int pct) {
+    return RGB((GetRValue(a) * pct + GetRValue(b) * (100 - pct)) / 100, (GetGValue(a) * pct + GetGValue(b) * (100 - pct)) / 100, (GetBValue(a) * pct + GetBValue(b) * (100 - pct)) / 100);
+}
+// 按鈕與選單的四種狀態色：一般、懸停、按下、停用
+static COLORREF StateColor(COLORREF c, bool hot, bool down, bool disabled) {
+    if (disabled) return Mix(c, T().card, 30);
+    if (down) return Mix(c, Hex(0x000000), 72);
+    if (hot) return Mix(c, T().dark ? Hex(0xFFFFFF) : Hex(0x000000), 87);
+    return c;
+}
+static COLORREF Ink(COLORREF c) { return T().dark ? c : Mix(c, T().text, 75); }   // 淺色卡片上的彩色文字加深
+
+// ---------- 繪圖工具 ----------
+static UINT g_dpi = 96;
+static int S(int v) { return MulDiv(v, (int)g_dpi, 96); }   // 96 DPI 邏輯值 → 實際像素
+static RECT SR(const RECT& r) { return RECT{ S(r.left), S(r.top), S(r.right), S(r.bottom) }; }
+static HFONT g_font, g_bold, g_fontBig, g_head, g_title, g_mono, g_monoB;
+static HBRUSH g_brBg, g_brCard;
+static HIMAGELIST g_rowImg;   // 1px 寬的圖示清單：只用來撐高清單列
+static void Fill(HDC dc, RECT r, COLORREF c) { HBRUSH b = CreateSolidBrush(c); FillRect(dc, &r, b); DeleteObject(b); }
+static Gdiplus::Color GC(COLORREF c) { return Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)); }
+// 反鋸齒圓角矩形；edge 為 CLR_NONE 表示不畫框線
+static void Round(HDC dc, RECT r, int rad, COLORREF fill, COLORREF edge = CLR_NONE) {
+    Gdiplus::Graphics g(dc); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::REAL x = r.left + 0.5f, y = r.top + 0.5f, w = (Gdiplus::REAL)(r.right - r.left - 1), h = (Gdiplus::REAL)(r.bottom - r.top - 1), d = (Gdiplus::REAL)(rad * 2);
+    Gdiplus::GraphicsPath p;
+    p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + w - d, y, d, d, 270, 90); p.AddArc(x + w - d, y + h - d, d, d, 0, 90); p.AddArc(x, y + h - d, d, d, 90, 90); p.CloseFigure();
+    Gdiplus::SolidBrush br(GC(fill)); g.FillPath(&br, &p);
+    if (edge != CLR_NONE) { Gdiplus::Pen pen(GC(edge)); g.DrawPath(&pen, &p); }
+}
+static void Text(HDC dc, const wchar_t* s, RECT r, HFONT f, COLORREF c, UINT fmt) {
+    HGDIOBJ of = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, c);
+    DrawTextW(dc, s, -1, &r, fmt | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX); SelectObject(dc, of);
+}
+// 數字等 ASCII 段落用等寬字型，中文用介面字型（Consolas 沒有中文字形）
+static void TextMix(HDC dc, const wchar_t* s, RECT r, COLORREF c) {
+    for (size_t i = 0, n = wcslen(s), j; i < n && r.left < r.right; i = j) {
+        bool a = s[i] < 128;
+        for (j = i + 1; j < n && (s[j] < 128) == a; j++) {}
+        wstring run(s + i, j - i); HFONT f = a ? g_mono : g_font;
+        HGDIOBJ of = SelectObject(dc, f); SIZE sz; GetTextExtentPoint32W(dc, run.c_str(), (int)run.size(), &sz); SelectObject(dc, of);
+        Text(dc, run.c_str(), r, f, c, DT_LEFT); r.left += sz.cx;
+    }
+}
+// TextMix 實際寫出的寬度
+static int MixWidth(HDC dc, const wchar_t* s) {
+    int w = 0;
+    for (size_t i = 0, n = wcslen(s), j; i < n; i = j) {
+        bool a = s[i] < 128;
+        for (j = i + 1; j < n && (s[j] < 128) == a; j++) {}
+        SelectObject(dc, a ? g_mono : g_font); SIZE sz; GetTextExtentPoint32W(dc, s + i, (int)(j - i), &sz); w += sz.cx;
+    }
+    return w;
+}
+// 雙緩衝：先畫到記憶體點陣圖，再一次貼上
+template<class F> static void Buffered(HDC dc, const RECT& r, F draw) {
+    HDC m = CreateCompatibleDC(dc); HBITMAP b = CreateCompatibleBitmap(dc, std::max<int>(1, r.right - r.left), std::max<int>(1, r.bottom - r.top));
+    HGDIOBJ ob = SelectObject(m, b); SetViewportOrgEx(m, -r.left, -r.top, nullptr);
+    draw(m);
+    BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, m, r.left, r.top, SRCCOPY);
+    SelectObject(m, ob); DeleteObject(b); DeleteDC(m);
+}
+static bool IsHot(HWND h) { return GetPropW(h, L"hot") != nullptr; }
+// 清單格線依主題自繪（系統格線在深色底上過亮）
+static void DrawGrid(HWND h, HDC dc) {
+    HWND hd = ListView_GetHeader(h);
+    RECT cr, hr; GetClientRect(h, &cr); GetWindowRect(hd, &hr); MapWindowPoints(nullptr, h, (POINT*)&hr, 2);
+    int top = hr.bottom, rowH = S(24), y = top;
+    RECT ir; if (ListView_GetItemCount(h) && ListView_GetItemRect(h, ListView_GetTopIndex(h), &ir, LVIR_BOUNDS)) { y = ir.top; rowH = std::max<int>(1, ir.bottom - ir.top); }
+    COLORREF c = Mix(T().border, T().card, 70);
+    for (y += rowH; y < cr.bottom; y += rowH) if (y > top) { RECT l{ 0, y - 1, cr.right, y }; Fill(dc, l, c); }
+    for (int i = 0, n = Header_GetItemCount(hd); i < n; i++) {
+        RECT r; Header_GetItemRect(hd, i, &r); MapWindowPoints(hd, h, (POINT*)&r, 2);
+        RECT l{ r.right - 1, top, r.right, cr.bottom }; Fill(dc, l, c);
+    }
+}
+// 清單共用自繪：整列由程式繪製，選取色不受系統佈景影響。cell 回傳 true 表示該欄已自行畫完
+struct Cell { COLORREF fg; HFONT font; bool mono; };
+template<class F> static LRESULT DrawList(NMLVCUSTOMDRAW* cd, F cell) {
+    HWND h = cd->nmcd.hdr.hwndFrom; HDC dc = cd->nmcd.hdc;
+    if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
+    if (cd->nmcd.dwDrawStage == CDDS_POSTPAINT) { DrawGrid(h, dc); return CDRF_DODEFAULT; }
+    if (cd->nmcd.dwDrawStage != CDDS_ITEMPREPAINT) return CDRF_DODEFAULT;
+    int row = (int)cd->nmcd.dwItemSpec; RECT rr;
+    if (!ListView_GetItemRect(h, row, &rr, LVIR_BOUNDS)) return CDRF_DODEFAULT;
+    bool sel = (ListView_GetItemState(h, row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+    COLORREF bk = sel ? Mix(T().accent, T().card, T().dark ? 28 : 16) : T().card;
+    Fill(dc, rr, bk);
+    HWND hd = ListView_GetHeader(h);
+    for (int col = 0, n = Header_GetItemCount(hd); col < n; col++) {
+        RECT r; Header_GetItemRect(hd, col, &r); MapWindowPoints(hd, h, (POINT*)&r, 2); r.top = rr.top; r.bottom = rr.bottom;
+        wchar_t s[512] = L""; ListView_GetItemText(h, row, col, s, 512);
+        Cell k{ T().text, g_font, false };
+        if (cell(row, col, s, r, dc, bk, k)) continue;
+        r.left += S(8); r.right -= S(6); if (r.left >= r.right) continue;
+        if (k.mono) TextMix(dc, s, r, k.fg); else Text(dc, s, r, k.font, k.fg, DT_LEFT | DT_END_ELLIPSIS);
+    }
+    if (sel) { RECT bar{ rr.left, rr.top, rr.left + S(3), rr.bottom }; Fill(dc, bar, T().accent); }
+    return CDRF_SKIPDEFAULT;
+}
 
 // ---------- helpers ----------
 static HWND H(int id) { return GetDlgItem(g_wnd, id); }
@@ -94,6 +242,8 @@ static void LoadCfg() {
     for (int i = 1; i <= 5; i++) g_prof.push_back(NewProf(i));   // 預設五組
     X::IXMLDOMDocument2Ptr d; if (FAILED(d.CreateInstance(__uuidof(X::DOMDocument60)))) return;
     d->async = VARIANT_FALSE; if (d->load(_variant_t(g_cfg.c_str())) != VARIANT_TRUE) return;
+    wstring th = Attr(d->selectSingleNode(L"/Config/Theme"), L"name");
+    for (int i = 0; i < THEME_N; i++) if (th == THEMES[i].name) g_theme = i;
     X::IXMLDOMNodeListPtr pl = d->selectNodes(L"/Config/Profiles/Profile");
     if (pl && pl->length > 0) {
         g_prof.clear();
@@ -115,7 +265,8 @@ static void LoadCfg() {
     }
 }
 static void SaveAll() {
-    wstring x = L"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Config>\r\n  <Profiles>\r\n";
+    wstring x = L"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Config>\r\n";
+    x += L"  <Theme name=\"" + Esc(T().name) + L"\"/>\r\n  <Profiles>\r\n";
     for (int i = 0; i < (int)g_prof.size(); i++) { Prof& p = g_prof[i];
         x += L"    <Profile id=\"" + std::to_wstring(i + 1) + L"\" name=\"" + Esc(p.name) + L"\" dhcp=\"" + (p.dhcp ? L"1" : L"0") + L"\" ip=\"" + Esc(p.ip) +
              L"\" mask=\"" + Esc(p.mask) + L"\" gateway=\"" + Esc(p.gw) + L"\" dns1=\"" + Esc(p.dns1) + L"\" dns2=\"" + Esc(p.dns2) + L"\"/>\r\n"; }
@@ -129,6 +280,21 @@ static void SaveAll() {
     WideCharToMultiByte(CP_UTF8, 0, x.c_str(), (int)x.size(), &u[0], n, nullptr, nullptr);
     HANDLE f = CreateFileW(g_cfg.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f != INVALID_HANDLE_VALUE) { DWORD w; WriteFile(f, u.data(), (DWORD)u.size(), &w, nullptr); CloseHandle(f); }
+}
+// 只更新佈景主題：就地修改既有 XML，不以記憶體內容覆寫整個設定檔（避免蓋掉 CLI 新增的資料或損毀的檔案）
+static bool SaveTheme() {
+    if (GetFileAttributesW(g_cfg.c_str()) == INVALID_FILE_ATTRIBUTES) { SaveAll(); return true; }
+    try {
+        X::IXMLDOMDocument2Ptr d; if (FAILED(d.CreateInstance(__uuidof(X::DOMDocument60)))) return false;
+        d->async = VARIANT_FALSE; d->preserveWhiteSpace = VARIANT_TRUE;
+        if (d->load(_variant_t(g_cfg.c_str())) != VARIANT_TRUE) return false;
+        X::IXMLDOMNodePtr root = d->selectSingleNode(L"/Config"); if (!root) return false;
+        X::IXMLDOMNodePtr n = d->selectSingleNode(L"/Config/Theme");
+        if (!n) n = root->appendChild(d->createElement(L"Theme"));
+        X::IXMLDOMElementPtr e = n; e->setAttribute(L"name", _variant_t(T().name));
+        d->save(_variant_t(g_cfg.c_str()));
+        return true;
+    } catch (const _com_error&) { return false; }
 }
 
 // ---------- adapters ----------
@@ -364,18 +530,19 @@ static void SortNics() {
             default: c = _wcsicmp(a.desc.c_str(), b.desc.c_str()); }
         return g_sortAsc ? c < 0 : c > 0; });
 }
-// 畫訊號三角形與文字（依 DPI 縮放）
-static void DrawSig(HDC dc, RECT rc, int lv, const wstring& txt) {
-    double k = GetDeviceCaps(dc, LOGPIXELSX) / 96.0; int w = (int)(12 * k), sp = (int)(15 * k);
-    COLORREF clr = lv == 1 ? RGB(0,140,40) : lv == 2 ? RGB(215,110,0) : RGB(200,30,30);
-    int on = 4 - lv, x = rc.left + (int)(6 * k), yb = rc.top + (rc.bottom - rc.top + w) / 2;
-    for (int i = 0; i < 3; i++) {
-        HBRUSH b = CreateSolidBrush(i < on ? clr : RGB(200,200,200)); HGDIOBJ ob = SelectObject(dc, b); HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
-        POINT pt[3] = { { x, yb }, { x + w, yb }, { x + w / 2, yb - w } }; Polygon(dc, pt, 3);
-        SelectObject(dc, ob); SelectObject(dc, op); DeleteObject(b); x += sp;
+// 畫訊號三角形與文字（依 DPI 縮放、反鋸齒）
+static void DrawSig(HDC dc, RECT rc, int lv, const wchar_t* txt) {
+    int w = S(12), sp = S(15);
+    COLORREF clr = Ink(lv == 1 ? COk() : lv == 2 ? CWarn() : CDel());
+    int on = 4 - lv, x = rc.left + S(8), yb = rc.top + (rc.bottom - rc.top + w) / 2;
+    {
+        Gdiplus::Graphics g(dc); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        for (int i = 0; i < 3; i++) {
+            Gdiplus::SolidBrush b(GC(i < on ? clr : T().border));
+            Gdiplus::Point pt[3] = { { x, yb }, { x + w, yb }, { x + w / 2, yb - w } }; g.FillPolygon(&b, pt, 3); x += sp;
+        }
     }
-    RECT tr = rc; tr.left = x + (int)(4 * k); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, clr);
-    DrawTextW(dc, txt.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    RECT tr = rc; tr.left = x + S(4); TextMix(dc, txt, tr, clr);
 }
 static void ShowDetail() {
     int s = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
@@ -394,12 +561,14 @@ static void ShowDetail() {
 // 各欄寬依內容自動調整（至少容納標題）；下載／上傳每秒變動，用固定寬度避免跳動
 static void AutoCols() {
     static const wchar_t* hd[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" };
-    HDC sdc = GetDC(nullptr); double k = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0; ReleaseDC(nullptr, sdc);
-    int w[8]; for (int i = 0; i < 8; i++) w[i] = ListView_GetStringWidth(g_list, hd[i]) + (int)(20 * k);   // 標題 + 排序箭頭
-    int rate = ListView_GetStringWidth(g_list, L"999.99 MB/s"); w[5] = std::max(w[5], rate); w[6] = std::max(w[6], rate);
+    HDC dc = GetDC(g_list); HGDIOBJ of = SelectObject(dc, g_bold);
+    auto width = [&](HFONT f, const wchar_t* s) { SelectObject(dc, f); SIZE sz{}; GetTextExtentPoint32W(dc, s, (int)wcslen(s), &sz); return (int)sz.cx; };
+    int w[8]; for (int i = 0; i < 8; i++) w[i] = width(g_bold, hd[i]) + S(24);   // 標題 + 排序箭頭
+    int rate = width(g_mono, L"999.99 MB/s"); w[5] = std::max(w[5], rate); w[6] = std::max(w[6], rate);
     for (auto& n : g_nics) { const wstring* t[] = { &n.name, &n.type, &n.status, &n.signal, &n.ip, nullptr, nullptr, &n.desc };
-        for (int i = 0; i < 8; i++) if (t[i]) w[i] = std::max(w[i], ListView_GetStringWidth(g_list, t[i]->c_str())); }
-    for (int i = 0; i < 8; i++) ListView_SetColumnWidth(g_list, i, w[i] + (int)(16 * k));
+        for (int i = 0; i < 8; i++) if (t[i]) w[i] = std::max(w[i], i == 3 ? MixWidth(dc, t[i]->c_str()) : width(i >= 4 && i <= 6 ? g_mono : g_font, t[i]->c_str())); }   // 訊號欄中英混排
+    SelectObject(dc, of); ReleaseDC(g_list, dc);
+    for (int i = 0; i < 8; i++) ListView_SetColumnWidth(g_list, i, w[i] + S(18));
 }
 static void Repopulate(const wstring& keep) {
     ListView_DeleteAllItems(g_list); int selIdx = -1;
@@ -525,28 +694,25 @@ static int ExecSchedule(int id) {
 }
 
 // ---------- UI ----------
-// 載入內嵌的 PNG（資源 2），以頁面底色合成成 HBITMAP（透明處與底色融合）
-static HBITMAP LoadLogo() {
-    ULONG_PTR tok; Gdiplus::GdiplusStartupInput in; if (Gdiplus::GdiplusStartup(&tok, &in, nullptr) != Gdiplus::Ok) return nullptr;
-    HBITMAP hb = nullptr;
-    if (HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(2), RT_RCDATA)) {
-        if (HGLOBAL g = LoadResource(nullptr, r)) {
-            if (IStream* st = SHCreateMemStream((const BYTE*)LockResource(g), SizeofResource(nullptr, r))) {
-                Gdiplus::Bitmap* bm = Gdiplus::Bitmap::FromStream(st);
-                if (bm && bm->GetLastStatus() == Gdiplus::Ok) { COLORREF c = GetSysColor(COLOR_BTNFACE); bm->GetHBITMAP(Gdiplus::Color(255, GetRValue(c), GetGValue(c), GetBValue(c)), &hb); }
-                delete bm; st->Release();
-            } } }
-    return hb;   // GDI+ 保持開啟至程式結束
+// 載入內嵌的 PNG（資源 2），只載入一次
+static Gdiplus::Bitmap* LoadLogo() {
+    static Gdiplus::Bitmap* bm = nullptr; static bool tried = false;
+    if (!tried) {
+        tried = true;
+        if (HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(2), RT_RCDATA))
+            if (HGLOBAL g = LoadResource(nullptr, r))
+                if (IStream* st = SHCreateMemStream((const BYTE*)LockResource(g), SizeofResource(nullptr, r))) {
+                    bm = Gdiplus::Bitmap::FromStream(st);
+                    if (bm && bm->GetLastStatus() != Gdiplus::Ok) { delete bm; bm = nullptr; }
+                    st->Release();   // GDI+ 自行持有串流參考
+                }
+    }
+    return bm;
 }
-static void ShowPage(int pg) { for (auto& c : g_ctl) ShowWindow(c.first, c.second == pg ? SW_SHOW : SW_HIDE); }
-static HWND Mk(int pg, const wchar_t* cls, const wchar_t* txt, DWORD st, int x, int y, int w, int h, int id, COLORREF clr = 0) {
-    HWND c = CreateWindowExW(0, cls, txt, WS_CHILD | st, x, y, w, h, g_wnd, (HMENU)(INT_PTR)id, nullptr, nullptr);
-    g_ctl.push_back({ c, pg }); if (clr) g_btnClr[id] = clr; return c;
+static void ShowPage(int pg) {
+    for (auto& c : g_ctl) if (c.pg >= 0) ShowWindow(c.h, c.pg == pg ? SW_SHOW : SW_HIDE);
+    InvalidateRect(g_wnd, nullptr, FALSE);
 }
-static void Lbl(int pg, const wchar_t* t, int x, int y, int w = 120) { Mk(pg, L"STATIC", t, SS_LEFT, x, y + 4, w, 24, 0); }
-static HWND Btn(int pg, const wchar_t* t, int x, int y, int w, int id, COLORREF c) { return Mk(pg, L"BUTTON", t, BS_OWNERDRAW | WS_TABSTOP, x, y, w, 32, id, c); }
-static HWND Edt(int pg, int x, int y, int w, int id) { return Mk(pg, L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, x, y, w, 26, id); }
-static HWND Cmb(int pg, int x, int y, int w, int id) { return Mk(pg, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, x, y, w, 220, id); }
 static void AddItems(int id, std::initializer_list<const wchar_t*> l) { for (auto s : l) SendMessageW(H(id), CB_ADDSTRING, 0, (LPARAM)s); }
 static void RefreshProfCombos() {
     for (int id : { ID_APPLYSEL, ID_P_SEL, ID_S_PROF }) {
@@ -617,7 +783,7 @@ static void CheckEnv() {
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) { GetTokenInformation(t, TokenElevation, &te, sizeof te, &n); CloseHandle(t); }
     if (!te.TokenIsElevated) {
         wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
-        msg += L"未以系統管理員身分執行，無法變更網卡。請執行：\r\nStart-Process \"" + wstring(p) + L"\" -Verb RunAs\r\n\r\n";
+        msg += L"未以系統管理員身分執行，無法變更網卡。請在程式上按右鍵選「以系統管理員身分執行」，\r\n或以系統管理員開啟「命令提示字元」執行：\r\nstart /wait \"\" \"" + wstring(p) + L"\"\r\n\r\n";
     }
     if (!LoadLibraryW(L"iphlpapi.dll")) msg += L"缺少 iphlpapi.dll。請執行：\r\nsfc /scannow\r\n";
     if (!msg.empty()) MessageBoxW(nullptr, msg.c_str(), L"環境檢查", MB_ICONWARNING);
@@ -722,7 +888,7 @@ static const wchar_t* kHelp[] = {
     L"",
     L"TIP",
     L"  nic-switch_x64 is a GUI program, so a console does not wait for it. To wait for it:",
-    L"  Start-Process .\\nic-switch_x64.exe -Wait -NoNewWindow -ArgumentList \"list --json\""
+    L"  start /wait \"\" nic-switch_x64.exe list --json   (Command Prompt)"
 };
 static void CliHelp() { for (auto l : kHelp) Out(wstring(l) + L"\r\n"); }
 struct CliArgs { vector<wstring> pos; std::map<wstring, wstring> kv; };
@@ -935,23 +1101,253 @@ static int RunCli(const vector<wstring>& a) {
     Out(rc ? L"操作失敗（請確認以系統管理員身分執行）\r\n" : (en ? L"已啟用 " : L"已停用 ") + nic + L"\r\n"); return rc ? 1 : 0;
 }
 
+// ---------- 控制項子類別化（懸停追蹤與自繪） ----------
+static void InvalidateAround(HWND h) {   // 輸入框外框畫在父視窗上
+    HWND p = GetParent(h); RECT r; GetWindowRect(h, &r); MapWindowPoints(nullptr, p, (POINT*)&r, 2); InflateRect(&r, S(12), S(12)); InvalidateRect(p, &r, FALSE);
+}
+// kind：1 按鈕、2 核取方塊、3 下拉選單、4 輸入框
+static LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR kind, DWORD_PTR) {
+    if (m == WM_MOUSEMOVE && !IsHot(h)) {
+        SetPropW(h, L"hot", (HANDLE)1);
+        TRACKMOUSEEVENT t{ sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t);
+        if (kind == 4) InvalidateAround(h); else InvalidateRect(h, nullptr, FALSE);
+    }
+    if (m == WM_MOUSELEAVE) { RemovePropW(h, L"hot"); if (kind == 4) InvalidateAround(h); else InvalidateRect(h, nullptr, FALSE); }
+    if (m == WM_NCDESTROY) { RemovePropW(h, L"hot"); RemoveWindowSubclass(h, CtlProc, kind); }
+    if (kind == 1) return DefSubclassProc(h, m, w, l);
+    if (kind == 4) {
+        LRESULT r = DefSubclassProc(h, m, w, l);
+        if (m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE) InvalidateAround(h);
+        return r;
+    }
+    if (m == WM_ERASEBKGND) return 1;
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps; HDC pdc = BeginPaint(h, &ps);
+        RECT r; GetClientRect(h, &r);
+        Buffered(pdc, r, [&](HDC dc) {
+            bool off = !IsWindowEnabled(h), hot = IsHot(h), focus = GetFocus() == h;
+            Fill(dc, r, GetDlgCtrlID(h) == ID_THEME ? T().bg : T().card);
+            COLORREF fg = off ? Mix(T().sub, T().card, 50) : T().text;
+            if (kind == 2) {
+                bool on = SendMessageW(h, BM_GETCHECK, 0, 0) == BST_CHECKED, down = (SendMessageW(h, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0;
+                int k = S(18), top = (r.bottom - k) / 2;
+                RECT box{ 0, top, k, top + k };
+                COLORREF face = on ? StateColor(T().accent, hot, down, off) : off ? T().bg : down ? Mix(T().accent, T().card, 28) : hot ? Mix(T().accent, T().card, 12) : T().card;
+                Round(dc, box, S(4), face, on ? face : (hot || focus) && !off ? T().accent : Mix(T().sub, T().card, 55));
+                if (on) Text(dc, L"✓", box, g_bold, OnColor(T().accent), DT_CENTER);
+                wchar_t s[128]; GetWindowTextW(h, s, 128);
+                RECT t = r; t.left = k + S(8);
+                Text(dc, s, t, g_font, fg, DT_LEFT);
+            } else {
+                bool open = SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0;
+                COLORREF face = off ? T().bg : open ? Mix(T().accent, T().card, 20) : hot ? Mix(T().accent, T().card, 8) : T().card;
+                Round(dc, r, S(8), face, (hot || open || focus) && !off ? T().accent : T().border);
+                wchar_t s[256] = L""; int i = (int)SendMessageW(h, CB_GETCURSEL, 0, 0);
+                if (i >= 0 && SendMessageW(h, CB_GETLBTEXTLEN, i, 0) < 256) SendMessageW(h, CB_GETLBTEXT, i, (LPARAM)s);
+                RECT t = r; t.left += S(10); t.right -= S(24);
+                Text(dc, s, t, g_font, fg, DT_LEFT | DT_END_ELLIPSIS);
+                RECT a = r; a.left = r.right - S(26);
+                Text(dc, L"▾", a, g_bold, off ? fg : T().sub, DT_CENTER);
+            }
+        });
+        EndPaint(h, &ps); return 0;
+    }
+    LRESULT res = DefSubclassProc(h, m, w, l);
+    switch (m) {   // 狀態改變時系統可能直接繪製：一律重畫
+    case BM_SETCHECK: case BM_SETSTATE: case CB_SETCURSEL: case CB_RESETCONTENT: case CB_ADDSTRING: case CB_SHOWDROPDOWN: case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+    case WM_KEYDOWN: case WM_KEYUP: case WM_SETFOCUS: case WM_KILLFOCUS: case WM_ENABLE: case WM_CAPTURECHANGED: case WM_UPDATEUISTATE: case WM_SETTEXT: case WM_MOUSEWHEEL:
+        InvalidateRect(h, nullptr, FALSE);
+    }
+    return res;
+}
+// 清單：標題列依主題自繪（含懸停、按下、排序箭頭）
+static LRESULT CALLBACK ListProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (m == WM_NOTIFY && ((NMHDR*)l)->code == NM_CUSTOMDRAW && ((NMHDR*)l)->hwndFrom == ListView_GetHeader(h)) {
+        auto* cd = (NMCUSTOMDRAW*)l; HWND hd = cd->hdr.hwndFrom; COLORREF face = Mix(T().border, T().card, 30);
+        if (cd->dwDrawStage == CDDS_PREPAINT) { Fill(cd->hdc, cd->rc, face); return CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT; }
+        if (cd->dwDrawStage == CDDS_ITEMPREPAINT) {
+            int i = (int)cd->dwItemSpec; RECT r = cd->rc;
+            HDHITTESTINFO ht{}; GetCursorPos(&ht.pt); ScreenToClient(hd, &ht.pt);
+            bool hot = (int)SendMessageW(hd, HDM_HITTEST, 0, (LPARAM)&ht) == i && (ht.flags & HHT_ONHEADER), down = (cd->uItemState & CDIS_SELECTED) != 0;
+            Fill(cd->hdc, r, down ? Mix(T().accent, face, 30) : hot ? Mix(T().accent, face, 14) : face);
+            RECT ln{ r.right - 1, r.top + S(5), r.right, r.bottom - S(5) }; Fill(cd->hdc, ln, T().border);
+            wchar_t s[96] = L""; HDITEMW hi{}; hi.mask = HDI_TEXT | HDI_FORMAT; hi.pszText = s; hi.cchTextMax = 96; Header_GetItem(hd, i, &hi);
+            RECT t = r; t.left += S(8); t.right -= S(6);
+            if (hi.fmt & (HDF_SORTUP | HDF_SORTDOWN)) { Text(cd->hdc, hi.fmt & HDF_SORTUP ? L"▲" : L"▼", t, g_font, T().accent, DT_RIGHT); t.right -= S(18); }
+            Text(cd->hdc, s, t, g_bold, T().sub, DT_LEFT | DT_END_ELLIPSIS);
+            return CDRF_SKIPDEFAULT;
+        }
+        if (cd->dwDrawStage == CDDS_POSTPAINT) {   // 最後一欄右側的空白
+            RECT last{}; int n = Header_GetItemCount(hd); if (n) Header_GetItemRect(hd, n - 1, &last);
+            RECT cr; GetClientRect(hd, &cr); cr.left = last.right; if (cr.left < cr.right) Fill(cd->hdc, cr, face);
+        }
+        return CDRF_DODEFAULT;
+    }
+    return DefSubclassProc(h, m, w, l);
+}
+// 自繪頁籤列：圓角頁籤（一般／懸停／按下／選中），雙緩衝
+static LRESULT CALLBACK TabProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    static int hot = -1; static bool down = false;
+    if (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP || m == WM_MOUSELEAVE) {
+        int i = -1;
+        if (m != WM_MOUSELEAVE) { TCHITTESTINFO ht{ { (short)LOWORD(l), (short)HIWORD(l) }, 0 }; i = TabCtrl_HitTest(h, &ht); }
+        if (m == WM_MOUSEMOVE) { TRACKMOUSEEVENT t{ sizeof t, TME_LEAVE, h, 0 }; TrackMouseEvent(&t); }
+        bool d = m == WM_LBUTTONDOWN || (down && m == WM_MOUSEMOVE && (w & MK_LBUTTON));
+        if (i != hot || d != down) { hot = i; down = d; InvalidateRect(h, nullptr, FALSE); }
+    }
+    if (m == WM_ERASEBKGND) return 1;
+    if (m == WM_PAINT) {
+        PAINTSTRUCT ps; HDC pdc = BeginPaint(h, &ps);
+        RECT cr; GetClientRect(h, &cr);
+        Buffered(pdc, cr, [&](HDC dc) {
+            Fill(dc, cr, T().bg);
+            int sel = TabCtrl_GetCurSel(h), n = TabCtrl_GetItemCount(h);
+            for (int i = 0; i < n; i++) {
+                RECT r; TabCtrl_GetItemRect(h, i, &r);
+                bool s = i == sel, ho = i == hot;
+                COLORREF c = T().tab[i % 6], bg = s ? StateColor(c, ho, ho && down, false) : Mix(c, T().card, (ho ? (down ? 36 : 24) : 11) + (T().dark ? 7 : 0));
+                RECT t{ r.left, 0, r.right - S(2), S(32) };
+                Round(dc, t, S(8), bg);
+                wchar_t txt[64] = L""; TCITEMW ti{}; ti.mask = TCIF_TEXT; ti.pszText = txt; ti.cchTextMax = 64; TabCtrl_GetItem(h, i, &ti);
+                Text(dc, txt, t, g_bold, s ? OnColor(c) : Mix(c, T().text, 70), DT_CENTER);
+            }
+        });
+        EndPaint(h, &ps); return 0;
+    }
+    LRESULT res = DefSubclassProc(h, m, w, l);
+    if (m == TCM_SETCURSEL || m == WM_KEYDOWN) InvalidateRect(h, nullptr, FALSE);
+    return res;
+}
+static void StyleList(HWND h) {
+    ListView_SetExtendedListViewStyle(h, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    ListView_SetBkColor(h, T().card); ListView_SetTextBkColor(h, T().card); ListView_SetTextColor(h, T().text);
+    SetWindowTheme(h, T().dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    ListView_SetImageList(h, g_rowImg, LVSIL_SMALL);
+    SetWindowSubclass(h, ListProc, 1, 0);
+}
+
+// ---------- 建立與版面（座標為 96 DPI 邏輯值） ----------
+static HWND Mk(int pg, const wchar_t* cls, const wchar_t* txt, DWORD st, int x, int y, int w, int h, int id, int role = R_TEXT, HFONT* f = &g_font) {
+    int kind = CK_PLAIN; UINT_PTR sub = 0;
+    if (!_wcsicmp(cls, L"EDIT")) { kind = CK_EDIT; sub = 4; st &= ~WS_BORDER; }
+    else if (!_wcsicmp(cls, WC_LISTVIEWW)) { kind = CK_LIST; st = (st & ~WS_BORDER) | LVS_SHAREIMAGELISTS; }
+    else if (!_wcsicmp(cls, L"COMBOBOX")) { kind = CK_COMBO; sub = 3; st |= CBS_OWNERDRAWFIXED | CBS_HASSTRINGS; }
+    else if (!_wcsicmp(cls, L"BUTTON")) sub = (st & BS_TYPEMASK) == BS_OWNERDRAW ? 1 : 2;
+    HWND c = CreateWindowExW(0, cls, txt, WS_CHILD | st, S(x), S(y), S(w), S(h), g_wnd, (HMENU)(INT_PTR)id, nullptr, nullptr);
+    if (sub) SetWindowSubclass(c, CtlProc, sub, 0);
+    g_ctl.push_back({ c, pg, RECT{ x, y, x + w, y + h }, kind, f, role }); return c;
+}
+static void Lbl(int pg, const wchar_t* t, int x, int y, int w = 120) { Mk(pg, L"STATIC", t, SS_LEFT | SS_CENTERIMAGE, x, y, w, 32, 0, R_LABEL); }
+static HWND Btn(int pg, const wchar_t* t, int x, int y, int w, int id, BtnKind k) { g_btnClr[id] = k; return Mk(pg, L"BUTTON", t, BS_OWNERDRAW | WS_TABSTOP, x, y, w, 32, id); }
+static HWND Edt(int pg, int x, int y, int w, int id, HFONT* f = &g_font) { return Mk(pg, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, x, y, w, 32, id, R_TEXT, f); }
+static HWND Cmb(int pg, int x, int y, int w, int id) { return Mk(pg, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, x, y, w, 260, id); }
+// 輸入框與清單的 r 是父視窗畫出的外框，控制項本身內縮
+static void Place(const Ctl& c) {
+    RECT r = SR(c.r);
+    if (c.kind == CK_EDIT) {
+        HDC dc = GetDC(c.h); HGDIOBJ of = SelectObject(dc, *c.f); TEXTMETRICW tm; GetTextMetricsW(dc, &tm); SelectObject(dc, of); ReleaseDC(c.h, dc);
+        r.left += S(10); r.right -= S(10); r.top += (r.bottom - r.top - tm.tmHeight) / 2; r.bottom = r.top + tm.tmHeight;
+    } else if (c.kind == CK_LIST) InflateRect(&r, -S(4), -S(4));
+    MoveWindow(c.h, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE);
+}
+static HFONT MkFont(int px, int weight, const wchar_t* face) { return CreateFontW(-S(px), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face); }
+static void MakeFonts() {
+    const wchar_t* ui = L"Microsoft JhengHei UI";
+    g_font = MkFont(14, FW_NORMAL, ui); g_bold = MkFont(14, FW_BOLD, ui); g_fontBig = MkFont(16, FW_NORMAL, ui);
+    g_head = MkFont(16, FW_BOLD, ui); g_title = MkFont(20, FW_BOLD, ui);
+    g_mono = MkFont(14, FW_NORMAL, L"Consolas"); g_monoB = MkFont(16, FW_BOLD, L"Consolas");
+}
+static void ColWidths(int id, std::initializer_list<int> w) { int i = 0; for (int v : w) ListView_SetColumnWidth(H(id), i++, S(v)); }
+// 依目前 DPI 建立字型與列高，重新擺放所有控制項
+static void ApplyDpi() {
+    HFONT old[] = { g_font, g_bold, g_fontBig, g_head, g_title, g_mono, g_monoB }; HIMAGELIST oldImg = g_rowImg;
+    MakeFonts(); g_rowImg = ImageList_Create(1, S(24), ILC_COLOR, 1, 1);
+    for (auto& c : g_ctl) {
+        SendMessageW(c.h, WM_SETFONT, (WPARAM)*c.f, TRUE);
+        if (c.kind == CK_COMBO) { SendMessageW(c.h, CB_SETITEMHEIGHT, (WPARAM)-1, S(32) - 6); SendMessageW(c.h, CB_SETITEMHEIGHT, 0, S(28)); }
+        if (c.kind == CK_LIST) ListView_SetImageList(c.h, g_rowImg, LVSIL_SMALL);
+        Place(c);
+    }
+    SendMessageW(g_tab, WM_SETFONT, (WPARAM)g_font, TRUE);
+    MoveWindow(g_tab, S(12), S(50), S(776), S(36), TRUE);
+    TabCtrl_SetItemSize(g_tab, S(96), S(32));
+    ColWidths(ID_DETAIL, { 140, 585 }); ColWidths(ID_S_LIST, { 46, 76, 132, 96, 84, 56, 235 }); ColWidths(ID_HELP, { 150, 575 });
+    if (!g_nics.empty()) AutoCols();
+    for (HFONT f : old) DeleteObject(f);
+    if (oldImg) ImageList_Destroy(oldImg);
+}
+static void ThemeTitle(HWND h) {   // Windows 10 不支援標題列顏色時忽略失敗
+    BOOL dark = T().dark; COLORREF bg = T().bg, fg = T().text;
+    DwmSetWindowAttribute(h, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+    DwmSetWindowAttribute(h, 35 /* DWMWA_CAPTION_COLOR */, &bg, sizeof bg);
+    DwmSetWindowAttribute(h, 36 /* DWMWA_TEXT_COLOR */, &fg, sizeof fg);
+}
+// 套用目前主題：即時更新所有控制項，不需重啟
+static void ApplyTheme() {
+    if (g_brBg) DeleteObject(g_brBg);
+    if (g_brCard) DeleteObject(g_brCard);
+    g_brBg = CreateSolidBrush(T().bg); g_brCard = CreateSolidBrush(T().card);
+    for (auto& c : g_ctl) {
+        if (c.kind == CK_LIST) StyleList(c.h);
+        if (c.kind == CK_COMBO) { COMBOBOXINFO ci{ sizeof ci }; if (GetComboBoxInfo(c.h, &ci)) SetWindowTheme(ci.hwndList, T().dark ? L"DarkMode_Explorer" : L"Explorer", nullptr); }
+    }
+    ThemeTitle(g_wnd);
+    RedrawWindow(g_wnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+}
+// 輸入框外框：停用時用主背景，焦點或懸停時用強調色
+static void EditFrame(HDC dc, const RECT& r, HWND e) {
+    bool off = !IsWindowEnabled(e);
+    Round(dc, r, S(8), off ? T().bg : T().card, !off && (GetFocus() == e || IsHot(e)) ? T().accent : T().border);
+}
+// 主視窗背景：標題、卡片、輸入框與清單外框、圖示與版權頁標誌
+static void PaintMain(HDC dc, const RECT& rc) {
+    Fill(dc, rc, T().bg);
+    RECT title{ S(16), S(8), S(360), S(44) };
+    Text(dc, L"網卡切換工具", title, g_title, T().text, DT_LEFT);
+    Round(dc, SR(RECT{ 12, 92, 788, 580 }), S(10), T().card, T().border);
+    int page = TabCtrl_GetCurSel(g_tab);
+    for (auto& c : g_ctl) {
+        if (c.pg != page) continue;
+        if (c.kind == CK_EDIT) EditFrame(dc, SR(c.r), c.h);
+        if (c.kind == CK_LIST) Round(dc, SR(c.r), S(8), T().card, T().border);
+    }
+    if (page == 3) {
+        RECT r = SR(RECT{ 40, 210, 168, 338 });
+        if (T().dark) Round(dc, r, S(12), LOGO_PLATE);
+        if (HICON ic = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, S(128), S(128), 0)) {
+            DrawIconEx(dc, r.left, r.top, ic, S(128), S(128), 0, nullptr, DI_NORMAL); DestroyIcon(ic); }
+    }
+    if (page == 5) if (Gdiplus::Bitmap* logo = LoadLogo()) {   // 右下角標誌
+        int w = S((int)logo->GetWidth()), h = S((int)logo->GetHeight());
+        RECT r{ S(760) - w, S(556) - h, S(760), S(556) };
+        if (T().dark) { RECT p = r; InflateRect(&p, S(6), S(6)); Round(dc, p, S(12), LOGO_PLATE); }
+        Gdiplus::Graphics g(dc); g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.DrawImage(logo, Gdiplus::Rect(r.left, r.top, w, h));
+    }
+}
+
 // ---------- 連接無線網路對話框（雙擊無線網卡） ----------
 static void DrawBtn(DRAWITEMSTRUCT* d) {
-    COLORREF c = g_btnClr[d->CtlID]; if (d->itemState & ODS_SELECTED) c = RGB(GetRValue(c) / 2, GetGValue(c) / 2, GetBValue(c) / 2);
-    if (d->itemState & ODS_DISABLED) c = RGB(170,170,170);
-    HBRUSH b = CreateSolidBrush(c); FillRect(d->hDC, &d->rcItem, b); DeleteObject(b);
-    wchar_t t[64]; GetWindowTextW(d->hwndItem, t, 64);
-    SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, RGB(255,255,255));
-    DrawTextW(d->hDC, t, -1, &d->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    RECT r = d->rcItem;
+    Buffered(d->hDC, r, [&](HDC dc) {   // 圓角按鈕
+        wchar_t txt[64]; GetWindowTextW(d->hwndItem, txt, 64);
+        bool off = (d->itemState & ODS_DISABLED) != 0, down = (d->itemState & ODS_SELECTED) != 0;
+        int k = g_btnClr[d->CtlID];
+        COLORREF base = k == BK_OK ? COk() : k == BK_WARN ? CWarn() : k == BK_DEL ? CDel() : k == BK_SLATE ? T().slate : T().primary;
+        COLORREF bg = StateColor(base, IsHot(d->hwndItem), down, off);
+        Fill(dc, r, T().card);
+        Round(dc, r, S(8), bg);
+        if ((d->itemState & ODS_FOCUS) && !(d->itemState & ODS_NOFOCUSRECT)) { RECT in = r; InflateRect(&in, -S(3), -S(3)); Round(dc, in, S(6), bg, OnColor(base)); }
+        Text(dc, txt, r, g_bold, off ? Mix(T().sub, bg, 70) : OnColor(base), DT_CENTER);
+    });
 }
 enum { WD_LIST = 2001, WD_PWD, WD_SHOW, WD_CONNECT, WD_DISC, WD_SCAN, WD_CLOSE, WD_STATUS, WD_CUR, WD_TM = 77 };
 struct WifiDlg { HWND hw = nullptr, list = nullptr; wstring nic, guid; GUID g{}; HANDLE h = nullptr; vector<WNet> nets; bool done = false; };
 static WifiDlg* g_wd = nullptr;
 static HWND WD(int id) { return GetDlgItem(g_wd->hw, id); }
 static void WdStatus(const wstring& t) { SetWindowTextW(WD(WD_STATUS), t.c_str()); UpdateWindow(WD(WD_STATUS)); }
-static void WdRefresh() {
-    int sel = ListView_GetNextItem(g_wd->list, -1, LVNI_SELECTED); wstring keep = (sel >= 0 && sel < (int)g_wd->nets.size()) ? g_wd->nets[sel].ssid : L"";
-    g_wd->nets = WlanNetworks(g_wd->h, g_wd->g); ListView_DeleteAllItems(g_wd->list); wstring cur = L"目前未連線", cursel;
+static void WdFill(const wstring& keep) {
+    ListView_DeleteAllItems(g_wd->list); wstring cur = L"目前未連線";
     for (int i = 0; i < (int)g_wd->nets.size(); i++) { WNet& w = g_wd->nets[i];
         LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = i; it.pszText = (LPWSTR)w.ssid.c_str(); ListView_InsertItem(g_wd->list, &it);
         wstring sg = SigTextOf(w.pct), sc = SecTextOf(w), st = w.connected ? L"已連線" : w.saved ? L"已儲存" : L"未儲存";
@@ -961,6 +1357,10 @@ static void WdRefresh() {
     }
     SetWindowTextW(WD(WD_CUR), cur.c_str());
 }
+static void WdRefresh() {
+    int sel = ListView_GetNextItem(g_wd->list, -1, LVNI_SELECTED); wstring keep = (sel >= 0 && sel < (int)g_wd->nets.size()) ? g_wd->nets[sel].ssid : L"";
+    g_wd->nets = WlanNetworks(g_wd->h, g_wd->g); WdFill(keep);
+}
 static void WdConnect() {
     int i = ListView_GetNextItem(g_wd->list, -1, LVNI_SELECTED); if (i < 0 || i >= (int)g_wd->nets.size()) { WdStatus(L"請先選取一個網路"); return; }
     WNet n = g_wd->nets[i]; if (n.connected) { WdStatus(L"已連線到 " + n.ssid); return; }
@@ -969,44 +1369,56 @@ static void WdConnect() {
     SecureZeroMemory(pw, sizeof pw); if (ok) SetWindowTextW(WD(WD_PWD), L"");
     WdRefresh(); WdStatus(m); RefreshNics(true);
 }
+static const RECT WD_LISTR{ 24, 52, 636, 282 }, WD_PWDR{ 196, 294, 426, 326 };   // 清單與密碼框外框（邏輯座標）
+static void WdPaint(HDC dc, const RECT& rc) {
+    Fill(dc, rc, T().bg);
+    Round(dc, SR(RECT{ 12, 12, 648, 392 }), S(10), T().card, T().border);
+    Round(dc, SR(WD_LISTR), S(8), T().card, T().border);
+    EditFrame(dc, SR(WD_PWDR), WD(WD_PWD));
+}
 static LRESULT CALLBACK WifiProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE: {
-        g_wd->hw = h; auto mk = [&](const wchar_t* cls, const wchar_t* t, DWORD st, int x, int y, int cw, int ch, int id, COLORREF c = 0) {
-            HWND k = CreateWindowExW(0, cls, t, WS_CHILD | WS_VISIBLE | st, x, y, cw, ch, h, (HMENU)(INT_PTR)id, nullptr, nullptr); if (c) g_btnClr[id] = c; return k; };
-        mk(L"STATIC", L"", SS_LEFT, 10, 10, 620, 24, WD_CUR);
-        g_wd->list = mk(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 40, 620, 230, WD_LIST);
-        ListView_SetExtendedListViewStyle(g_wd->list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-        const wchar_t* cn[] = { L"網路名稱 (SSID)", L"訊號", L"安全性", L"狀態" }; int cw[] = { 250, 110, 130, 110 };
-        for (int i = 0; i < 4; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = cw[i]; ListView_InsertColumn(g_wd->list, i, &c); }
-        mk(L"STATIC", L"密碼（新網路才需要）：", SS_LEFT, 10, 284, 190, 24, 0);
-        mk(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 205, 281, 240, 26, WD_PWD);
-        mk(L"BUTTON", L"顯示密碼", BS_AUTOCHECKBOX | WS_TABSTOP, 460, 283, 150, 26, WD_SHOW);
-        mk(L"BUTTON", L"連線", BS_OWNERDRAW | WS_TABSTOP, 10, 325, 120, 34, WD_CONNECT, RGB(16,137,62));
-        mk(L"BUTTON", L"中斷連線", BS_OWNERDRAW | WS_TABSTOP, 140, 325, 120, 34, WD_DISC, RGB(196,43,28));
-        mk(L"BUTTON", L"重新掃描", BS_OWNERDRAW | WS_TABSTOP, 270, 325, 120, 34, WD_SCAN, RGB(0,120,215));
-        mk(L"BUTTON", L"關閉", BS_OWNERDRAW | WS_TABSTOP, 510, 325, 120, 34, WD_CLOSE, RGB(96,96,96));
-        mk(L"STATIC", L"雙擊網路或按「連線」。", SS_LEFT, 10, 372, 620, 24, WD_STATUS);
-        EnumChildWindows(h, [](HWND c, LPARAM) -> BOOL { SendMessageW(c, WM_SETFONT, (WPARAM)g_font, TRUE); return TRUE; }, 0);
+        g_wd->hw = h; auto mk = [&](const wchar_t* cls, const wchar_t* t, DWORD st, int x, int y, int cw, int ch, int id, HFONT f = g_font) {
+            HWND k = CreateWindowExW(0, cls, t, WS_CHILD | WS_VISIBLE | st, S(x), S(y), S(cw), S(ch), h, (HMENU)(INT_PTR)id, nullptr, nullptr);
+            SendMessageW(k, WM_SETFONT, (WPARAM)f, TRUE); return k; };
+        auto btn = [&](const wchar_t* t, int x, int id, BtnKind k) { g_btnClr[id] = k; SetWindowSubclass(mk(L"BUTTON", t, BS_OWNERDRAW | WS_TABSTOP, x, 340, 110, 34, id), CtlProc, 1, 0); };
+        mk(L"STATIC", L"", SS_LEFT | SS_CENTERIMAGE, 24, 20, 612, 26, WD_CUR, g_bold);
+        g_wd->list = mk(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | WS_TABSTOP,
+                        WD_LISTR.left + 4, WD_LISTR.top + 4, WD_LISTR.right - WD_LISTR.left - 8, WD_LISTR.bottom - WD_LISTR.top - 8, WD_LIST);
+        StyleList(g_wd->list);
+        const wchar_t* cn[] = { L"網路名稱 (SSID)", L"訊號", L"安全性", L"狀態" }; int cw[] = { 250, 110, 130, 100 };
+        for (int i = 0; i < 4; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = S(cw[i]); ListView_InsertColumn(g_wd->list, i, &c); }
+        mk(L"STATIC", L"密碼（新網路才需要）：", SS_LEFT | SS_CENTERIMAGE, 24, 298, 170, 24, 0);
+        HWND pw = mk(L"EDIT", L"", ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, WD_PWDR.left + 10, WD_PWDR.top + 7, WD_PWDR.right - WD_PWDR.left - 20, 19, WD_PWD);
+        SetWindowSubclass(pw, CtlProc, 4, 0);
+        SetWindowSubclass(mk(L"BUTTON", L"顯示密碼", BS_AUTOCHECKBOX | WS_TABSTOP, 440, 297, 150, 26, WD_SHOW), CtlProc, 2, 0);
+        btn(L"連線", 24, WD_CONNECT, BK_OK);
+        btn(L"中斷連線", 144, WD_DISC, BK_DEL);
+        btn(L"重新掃描", 264, WD_SCAN, BK_PRIMARY);
+        btn(L"關閉", 526, WD_CLOSE, BK_SLATE);
+        mk(L"STATIC", L"雙擊網路或按「連線」。", SS_LEFT | SS_CENTERIMAGE, 16, 400, 628, 24, WD_STATUS);
         return 0; }
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: { PAINTSTRUCT ps; HDC pdc = BeginPaint(h, &ps); RECT rc; GetClientRect(h, &rc); Buffered(pdc, rc, [&](HDC dc) { WdPaint(dc, rc); }); EndPaint(h, &ps); return 0; }
+    case WM_LBUTTONDOWN: { RECT r = SR(WD_PWDR); POINT p{ (short)LOWORD(l), (short)HIWORD(l) }; if (PtInRect(&r, p)) SetFocus(WD(WD_PWD)); return 0; }
     case WM_DRAWITEM: { auto d = (DRAWITEMSTRUCT*)l; if (d->CtlType == ODT_BUTTON) { DrawBtn(d); return TRUE; } break; }
-    case WM_CTLCOLORSTATIC: { HDC dc = (HDC)w; SetBkMode(dc, TRANSPARENT); SetTextColor(dc, (HWND)l == WD(WD_STATUS) ? RGB(180,60,0) : RGB(20,60,140)); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = (HDC)w; int id = GetDlgCtrlID((HWND)l); bool status = id == WD_STATUS;
+        SetTextColor(dc, status ? Ink(T().accent) : id == WD_CUR ? T().text : T().sub);
+        SetBkColor(dc, status ? T().bg : T().card); return (LRESULT)(status ? g_brBg : g_brCard); }
+    case WM_CTLCOLOREDIT: SetTextColor((HDC)w, T().text); SetBkColor((HDC)w, T().card); return (LRESULT)g_brCard;
+    case WM_CTLCOLORBTN: return (LRESULT)g_brCard;
     case WM_NOTIFY: {
         NMHDR* nh = (NMHDR*)l;
         if (nh->idFrom == WD_LIST && nh->code == NM_DBLCLK) { WdConnect(); return 0; }
-        if (nh->idFrom == WD_LIST && nh->code == NM_CUSTOMDRAW) {
-            auto cd = (NMLVCUSTOMDRAW*)l;
-            if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) return CDRF_NOTIFYSUBITEMDRAW;
-            if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && cd->nmcd.dwItemSpec < g_wd->nets.size()) {
-                const WNet& n = g_wd->nets[cd->nmcd.dwItemSpec];
-                cd->clrText = GetSysColor(COLOR_WINDOWTEXT);   // clrText 會沿用上一欄，每欄都要重設
-                if (cd->iSubItem == 1) { int lv = SigLevelOf(n.pct); cd->clrText = lv == 1 ? RGB(0,140,40) : lv == 2 ? RGB(215,110,0) : RGB(200,30,30); }
-                if (cd->iSubItem == 3) cd->clrText = n.connected ? RGB(0,140,40) : n.saved ? RGB(0,90,200) : RGB(215,110,0);   // 已連線＝綠、已儲存＝藍、未儲存＝橘
-                return CDRF_NEWFONT;
-            }
-            return CDRF_DODEFAULT;
-        }
+        if (nh->idFrom == WD_LIST && nh->code == NM_CUSTOMDRAW)
+            return DrawList((NMLVCUSTOMDRAW*)l, [](int row, int col, const wchar_t*, RECT, HDC, COLORREF, Cell& k) {
+                if (row >= (int)g_wd->nets.size()) return false;
+                const WNet& n = g_wd->nets[row];
+                if (col == 1) { int lv = SigLevelOf(n.pct); k.fg = Ink(lv == 1 ? COk() : lv == 2 ? CWarn() : CDel()); k.mono = true; }
+                if (col == 3) k.fg = Ink(n.connected ? COk() : n.saved ? CBlue() : CWarn());   // 已連線＝綠、已儲存＝藍、未儲存＝橘
+                return false; });
         return 0; }
     case WM_COMMAND:
         switch (LOWORD(w)) {
@@ -1022,87 +1434,119 @@ static LRESULT CALLBACK WifiProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     return DefWindowProcW(h, m, w, l);
 }
+static HWND WifiCreate(HWND parent, const wstring& nic) {
+    static bool reg = false; if (!reg) { reg = true; WNDCLASSW wc{}; wc.lpfnWndProc = WifiProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"NicSwitchWifi";
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1)); RegisterClassW(&wc); }
+    RECT r{ 0, 0, S(660), S(432) }; DWORD st = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN; AdjustWindowRectExForDpi(&r, st, FALSE, 0, g_dpi); RECT pr; GetWindowRect(parent, &pr);
+    HWND hw = CreateWindowW(L"NicSwitchWifi", (L"連接無線網路 - " + nic).c_str(), st, pr.left + S(40), pr.top + S(40), r.right - r.left, r.bottom - r.top, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (hw) ThemeTitle(hw);
+    return hw;
+}
 static void ShowWifiDialog(HWND parent, const Nic& n) {
     WifiDlg d; d.nic = n.name; d.guid = n.guid; g_wd = &d;
     if (!WlanOpenFor(n.guid, d.h, d.g)) { SetStatus(L"無法開啟 WLAN 服務"); g_wd = nullptr; return; }
-    static bool reg = false; if (!reg) { reg = true; WNDCLASSW wc{}; wc.lpfnWndProc = WifiProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"NicSwitchWifi";
-        wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE); wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1)); RegisterClassW(&wc); }
-    RECT r{ 0, 0, 640, 405 }; DWORD st = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU; AdjustWindowRect(&r, st, FALSE); RECT pr; GetWindowRect(parent, &pr);
-    HWND hw = CreateWindowW(L"NicSwitchWifi", (L"連接無線網路 - " + n.name).c_str(), st, pr.left + 40, pr.top + 40, r.right - r.left, r.bottom - r.top, parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+    HWND hw = WifiCreate(parent, n.name);
     if (!hw) { WlanCloseHandle(d.h, nullptr); g_wd = nullptr; return; }
     EnableWindow(parent, FALSE); ShowWindow(hw, SW_SHOW); WlanRescan(d.h, d.g); WdRefresh(); WdStatus(L"掃描中…（約 3 秒）"); SetTimer(hw, WD_TM, 3000, nullptr);
     MSG m; while (!d.done && GetMessageW(&m, nullptr, 0, 0) > 0) { if (!IsDialogMessageW(hw, &m)) { TranslateMessage(&m); DispatchMessageW(&m); } }
     EnableWindow(parent, TRUE); DestroyWindow(hw); WlanCloseHandle(d.h, nullptr); g_wd = nullptr; SetForegroundWindow(parent);
 }
 
+static const Ctl* FindCtl(HWND h) { for (auto& c : g_ctl) if (c.h == h) return &c; return nullptr; }
+static LRESULT ListDraw(NMHDR* nh) {
+    NMLVCUSTOMDRAW* cd = (NMLVCUSTOMDRAW*)nh;
+    if (nh->idFrom == ID_LIST) return DrawList(cd, [](int row, int col, const wchar_t*, RECT r, HDC dc, COLORREF bk, Cell& k) {
+        if (row >= (int)g_nics.size()) return false;
+        const Nic& n = g_nics[row];
+        if (col == 2) k.fg = n.status == L"已連線" ? Ink(COk()) : n.status == L"未連線" ? Ink(CWarn()) : T().sub;
+        if (col == 3) { k.fg = Ink(n.sigLevel == 1 ? COk() : n.sigLevel == 2 ? CWarn() : CDel()); k.mono = true; }   // 清單只顯示文字（三角形在網卡參數表）
+        if (col == 4) k.mono = true;
+        if (col == 5 || col == 6) {
+            const Traf* tp = TrafOf(n); bool dn = col == 5; COLORREF c = dn ? COk() : CBlue();
+            if (tp) {
+                double bps = dn ? tp->down : tp->up, fr = log10(1 + bps) / 8.1; if (fr > 1) fr = 1;   // 對數刻度，滿格約 1 Gbps
+                RECT br = r; br.top += S(3); br.bottom -= S(3); br.right = br.left + (LONG)((r.right - r.left) * fr);
+                Fill(dc, br, Mix(c, bk, 30));
+                RECT tr = r; tr.left += S(4); TextMix(dc, FmtRate(bps).c_str(), tr, Ink(c));
+            }
+            return true;
+        }
+        return false; });
+    if (nh->idFrom == ID_DETAIL) return DrawList(cd, [](int row, int col, const wchar_t* s, RECT r, HDC dc, COLORREF, Cell& k) {
+        if (col == 0) { k.fg = T().sub; return false; }
+        wchar_t key[64] = L""; ListView_GetItemText(H(ID_DETAIL), row, 0, key, 64);
+        int ns = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
+        if (wcscmp(key, L"訊號強度") == 0 && ns >= 0 && ns < (int)g_nics.size() && g_nics[ns].sigLevel > 0) {   // 無線訊號：三角形＋文字畫在內容欄
+            DrawSig(dc, r, g_nics[ns].sigLevel, s); return true; }
+        k.mono = wcscmp(key, L"說明") != 0 && wcscmp(key, L"DNS 尾碼") != 0 && !wcsstr(key, L"SSID");
+        return false; });
+    if (nh->idFrom == ID_S_LIST) return DrawList(cd, [](int, int col, const wchar_t*, RECT, HDC, COLORREF, Cell& k) { k.mono = col == 5 || col == 6; return false; });
+    return DrawList(cd, [](int, int, const wchar_t*, RECT, HDC, COLORREF, Cell&) { return false; });
+}
+
 static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE: {
-        g_wnd = h;
-        g_tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | TCS_OWNERDRAWFIXED, 10, 10, 740, 520, h, (HMENU)ID_TAB, nullptr, nullptr);
+        g_wnd = h; g_dpi = GetDpiForWindow(h);
+        g_tab = CreateWindowExW(0, WC_TABCONTROLW, L"", WS_CHILD | WS_VISIBLE | TCS_FIXEDWIDTH, S(12), S(50), S(776), S(36), h, (HMENU)ID_TAB, nullptr, nullptr);
+        SetWindowSubclass(g_tab, TabProc, 1, 0);
         const wchar_t* tn[] = { L"網卡管理", L"網路方案", L"排程", L"選項", L"說明", L"版權" };
         for (int i = 0; i < 6; i++) { TCITEMW ti{}; ti.mask = TCIF_TEXT; ti.pszText = (LPWSTR)tn[i]; TabCtrl_InsertItem(g_tab, i, &ti); }
+        // 標題列右上角：佈景主題
+        Mk(-1, L"STATIC", L"佈景主題", SS_LEFT | SS_CENTERIMAGE | WS_VISIBLE, 542, 10, 64, 32, 0, R_LABEL);
+        Mk(-1, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_VISIBLE, 614, 10, 170, 260, ID_THEME);
         // page 0
-        g_list = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 20, 50, 720, 200, ID_LIST);
-        ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-        const wchar_t* cn[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" }; int cw[] = { 110, 50, 70, 150, 125, 95, 95, 170 }; HDC sdc = GetDC(nullptr); double dk = GetDeviceCaps(sdc, LOGPIXELSX) / 96.0; ReleaseDC(nullptr, sdc);   // 欄寬依 DPI 縮放，避免文字被截斷
-        for (int i = 0; i < 8; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = (int)(cw[i] * dk); ListView_InsertColumn(g_list, i, &c); }
-        Lbl(0, L"套用方案：", 20, 262, 90); Cmb(0, 115, 262, 200, ID_APPLYSEL);
-        Btn(0, L"套用方案", 325, 260, 150, ID_BTN_APPLY, RGB(0,120,215));
-        Btn(0, L"啟用網卡", 485, 260, 110, ID_BTN_ENABLE, RGB(16,137,62));
-        Btn(0, L"停用網卡", 605, 260, 110, ID_BTN_DISABLE, RGB(196,43,28));
-        Lbl(0, L"網卡參數：", 20, 298, 100);
-        Btn(0, L"重新整理", 130, 300, 110, ID_BTN_REFRESH, RGB(96,96,96));
-        { HWND dl = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | WS_BORDER, 20, 342, 720, 178, ID_DETAIL);
-          ListView_SetExtendedListViewStyle(dl, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-          LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = 140; ListView_InsertColumn(dl, 0, &c);
-          c.pszText = (LPWSTR)L"內容"; c.cx = 560; ListView_InsertColumn(dl, 1, &c); }
+        g_list = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 24, 104, 752, 186, ID_LIST);
+        const wchar_t* cn[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" }; int cw[] = { 110, 50, 70, 150, 125, 95, 95, 170 };
+        for (int i = 0; i < 8; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = S(cw[i]); ListView_InsertColumn(g_list, i, &c); }
+        Lbl(0, L"套用方案：", 24, 300, 76); Cmb(0, 102, 300, 170, ID_APPLYSEL);
+        Btn(0, L"套用方案", 284, 300, 110, ID_BTN_APPLY, BK_PRIMARY);
+        Btn(0, L"啟用網卡", 404, 300, 110, ID_BTN_ENABLE, BK_OK);
+        Btn(0, L"停用網卡", 524, 300, 110, ID_BTN_DISABLE, BK_DEL);
+        Btn(0, L"重新整理", 666, 300, 110, ID_BTN_REFRESH, BK_SLATE);
+        Mk(0, L"STATIC", L"網卡參數", SS_LEFT | SS_CENTERIMAGE, 24, 338, 200, 26, 0, R_TEXT, &g_head);
+        { HWND dl = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL, 24, 366, 752, 202, ID_DETAIL);
+          LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = S(140); ListView_InsertColumn(dl, 0, &c);
+          c.pszText = (LPWSTR)L"內容"; c.cx = S(585); ListView_InsertColumn(dl, 1, &c); }
         // page 1
-        Lbl(1, L"選擇方案：", 40, 60); Cmb(1, 170, 60, 220, ID_P_SEL);
-        Btn(1, L"新增方案", 400, 58, 100, ID_P_ADD, RGB(0,120,215)); Btn(1, L"刪除方案", 510, 58, 100, ID_P_DEL, RGB(196,43,28));
-        Lbl(1, L"方案名稱：", 40, 96); Edt(1, 170, 96, 220, ID_P_NAME);
-        Mk(1, L"BUTTON", L"使用 DHCP（自動取得）", BS_AUTOCHECKBOX | WS_TABSTOP, 170, 132, 260, 26, ID_P_DHCP);
-        Lbl(1, L"IP 位址：", 40, 168); Edt(1, 170, 168, 220, ID_P_IP);
-        Lbl(1, L"子網路遮罩：", 40, 204); Edt(1, 170, 204, 220, ID_P_MASK);
-        Lbl(1, L"預設閘道：", 40, 240); Edt(1, 170, 240, 220, ID_P_GW);
-        Lbl(1, L"慣用 DNS：", 40, 276); Edt(1, 170, 276, 220, ID_P_DNS1);
-        Lbl(1, L"其他 DNS：", 40, 312); Edt(1, 170, 312, 220, ID_P_DNS2);
-        Btn(1, L"儲存方案", 170, 360, 120, ID_P_SAVE, RGB(16,137,62));
+        Lbl(1, L"選擇方案：", 40, 116); Cmb(1, 170, 116, 240, ID_P_SEL);
+        Btn(1, L"新增方案", 424, 116, 100, ID_P_ADD, BK_PRIMARY); Btn(1, L"刪除方案", 534, 116, 100, ID_P_DEL, BK_DEL);
+        Lbl(1, L"方案名稱：", 40, 156); Edt(1, 170, 156, 240, ID_P_NAME);
+        Mk(1, L"BUTTON", L"使用 DHCP（自動取得）", BS_AUTOCHECKBOX | WS_TABSTOP, 170, 196, 260, 32, ID_P_DHCP);
+        Lbl(1, L"IP 位址：", 40, 236); Edt(1, 170, 236, 240, ID_P_IP, &g_mono);
+        Lbl(1, L"子網路遮罩：", 40, 276); Edt(1, 170, 276, 240, ID_P_MASK, &g_mono);
+        Lbl(1, L"預設閘道：", 40, 316); Edt(1, 170, 316, 240, ID_P_GW, &g_mono);
+        Lbl(1, L"慣用 DNS：", 40, 356); Edt(1, 170, 356, 240, ID_P_DNS1, &g_mono);
+        Lbl(1, L"其他 DNS：", 40, 396); Edt(1, 170, 396, 240, ID_P_DNS2, &g_mono);
+        Btn(1, L"儲存方案", 170, 440, 120, ID_P_SAVE, BK_OK);
         // page 2
-        { HWND sl = Mk(2, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 20, 50, 720, 170, ID_S_LIST);
-          ListView_SetExtendedListViewStyle(sl, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-          const wchar_t* sn[] = { L"啟用", L"動作", L"網卡", L"方案", L"週期", L"時間", L"下次執行（Windows 工作排程器）" }; int sw[] = { 55, 90, 150, 100, 100, 60, 165 };
-          for (int i = 0; i < 7; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)sn[i]; c.cx = sw[i]; ListView_InsertColumn(sl, i, &c); } }
-        Lbl(2, L"動作：", 20, 236, 60); Cmb(2, 80, 236, 130, ID_S_ACT);
-        Lbl(2, L"網卡：", 225, 236, 60); Cmb(2, 285, 236, 230, ID_S_NIC);
-        Lbl(2, L"方案：", 530, 236, 60); Cmb(2, 590, 236, 150, ID_S_PROF);
-        Lbl(2, L"週期：", 20, 276, 60); Cmb(2, 80, 276, 100, ID_S_MODE);
-        Lbl(2, L"星期：", 200, 276, 60); Cmb(2, 260, 276, 100, ID_S_DAY);
-        Lbl(2, L"時間：", 380, 276, 60); Edt(2, 440, 276, 45, ID_S_HH); Lbl(2, L":", 490, 276, 10); Edt(2, 505, 276, 45, ID_S_MM);
-        Mk(2, L"BUTTON", L"啟用此排程", BS_AUTOCHECKBOX | WS_TABSTOP, 580, 278, 160, 26, ID_S_EN);
-        Btn(2, L"確定新增", 20, 322, 110, ID_S_ADD, RGB(16,137,62));
-        Btn(2, L"確定修改", 140, 322, 110, ID_S_UPD, RGB(202,80,16));
-        Btn(2, L"刪除", 260, 322, 110, ID_S_DEL, RGB(196,43,28));
-        Mk(2, L"STATIC", L"排程交由 Windows 工作排程器執行（工作名稱 \\NicSwitch\\Sched_編號），程式不需常駐；電腦睡眠或關機而錯過時，會在開機或喚醒後補跑。", SS_LEFT, 20, 370, 720, 50, 0);
-        // page 3
-        Mk(3, L"BUTTON", L"隨 Windows 開機自動啟動（啟動後隱藏至系統匣）", BS_AUTOCHECKBOX | WS_TABSTOP, 40, 60, 500, 26, ID_O_AUTO);
-        Lbl(3, (L"版本：" + wstring(APP_VER)).c_str(), 40, 110, 400);
-        { HWND lg = Mk(3, L"STATIC", L"", SS_ICON, 40, 150, 128, 128, 0);
-          SendMessageW(lg, STM_SETICON, (WPARAM)(HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 128, 128, 0), 0); }
-        // page 5：版權（標籤深褐色、內容黑色；授權說明固定兩行）
-        Mk(5, L"STATIC", L"授權說明：", SS_LEFT, 40, 54, 92, 26, 0);
-        g_cpText.push_back(Mk(5, L"SysLink", L"凡用於推廣 <a href=\"https://web.ija.one\">https://web.ija.one</a> 者，形式不限，", WS_TABSTOP, 134, 54, 600, 26, 990));   // 可點擊的連結
-        g_cpText.push_back(Mk(5, L"STATIC", L"所有檔案皆可自由使用、修改與散佈。", SS_LEFT, 134, 76, 600, 26, 0));   // 固定折行
-        Mk(5, L"STATIC", L"專案網址：", SS_LEFT, 40, 118, 92, 26, 0);
-        g_cpText.push_back(Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw\">https://github.com/mybobtw</a>", WS_TABSTOP, 134, 118, 600, 26, 991));
-        if (HBITMAP lb = LoadLogo()) {   // 右下角標誌
-            BITMAP bi; GetObjectW(lb, sizeof bi, &bi);
-            HWND lg = Mk(5, L"STATIC", L"", SS_BITMAP | SS_CENTERIMAGE, 740 - bi.bmWidth - 30, 500 - bi.bmHeight - 20, bi.bmWidth, bi.bmHeight, 0);
-            SendMessageW(lg, STM_SETIMAGE, IMAGE_BITMAP, (LPARAM)lb); }
-        { HWND hl = Mk(4, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | WS_BORDER, 20, 50, 720, 460, ID_HELP);
-          ListView_SetExtendedListViewStyle(hl, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
-          LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = 150; ListView_InsertColumn(hl, 0, &c);
-          c.pszText = (LPWSTR)L"說明"; c.cx = 550; ListView_InsertColumn(hl, 1, &c);
+        { HWND sl = Mk(2, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 24, 104, 752, 262, ID_S_LIST);
+          const wchar_t* sn[] = { L"啟用", L"動作", L"網卡", L"方案", L"週期", L"時間", L"下次執行（Windows 工作排程器）" };
+          for (int i = 0; i < 7; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT; c.pszText = (LPWSTR)sn[i]; ListView_InsertColumn(sl, i, &c); } }
+        Lbl(2, L"動作：", 24, 378, 44); Cmb(2, 68, 378, 130, ID_S_ACT);
+        Lbl(2, L"網卡：", 212, 378, 44); Cmb(2, 256, 378, 240, ID_S_NIC);
+        Lbl(2, L"方案：", 510, 378, 44); Cmb(2, 554, 378, 222, ID_S_PROF);
+        Lbl(2, L"週期：", 24, 420, 44); Cmb(2, 68, 420, 100, ID_S_MODE);
+        Lbl(2, L"星期：", 182, 420, 44); Cmb(2, 226, 420, 100, ID_S_DAY);
+        Lbl(2, L"時間：", 340, 420, 44); Edt(2, 384, 420, 50, ID_S_HH, &g_mono); Lbl(2, L":", 438, 420, 10); Edt(2, 450, 420, 50, ID_S_MM, &g_mono);
+        Mk(2, L"BUTTON", L"啟用此排程", BS_AUTOCHECKBOX | WS_TABSTOP, 524, 420, 160, 32, ID_S_EN);
+        Btn(2, L"確定新增", 24, 464, 110, ID_S_ADD, BK_OK);
+        Btn(2, L"確定修改", 144, 464, 110, ID_S_UPD, BK_WARN);
+        Btn(2, L"刪除", 264, 464, 110, ID_S_DEL, BK_DEL);
+        Mk(2, L"STATIC", L"排程交由 Windows 工作排程器執行（工作名稱 \\NicSwitch\\Sched_編號），程式不需常駐；電腦睡眠或關機而錯過時，會在開機或喚醒後補跑。", SS_LEFT, 24, 508, 752, 48, 0, R_LABEL);
+        // page 3（圖示由 PaintMain 繪製）
+        Mk(3, L"BUTTON", L"隨 Windows 開機自動啟動（啟動後隱藏至系統匣）", BS_AUTOCHECKBOX | WS_TABSTOP, 40, 116, 500, 28, ID_O_AUTO);
+        Lbl(3, L"版本：", 40, 160, 60);
+        Mk(3, L"STATIC", APP_VER, SS_LEFT | SS_CENTERIMAGE, 100, 160, 300, 32, 0, R_TEXT, &g_monoB);
+        // page 5：版權（授權說明固定兩行；標誌由 PaintMain 繪製）
+        Mk(5, L"STATIC", L"授權說明：", SS_LEFT, 40, 116, 92, 26, 0, R_LABEL, &g_fontBig);
+        Mk(5, L"SysLink", L"凡用於推廣 <a href=\"https://web.ija.one\">https://web.ija.one</a> 者，形式不限，", WS_TABSTOP, 134, 116, 600, 26, 990, R_TEXT, &g_fontBig);   // 可點擊的連結
+        Mk(5, L"STATIC", L"所有檔案皆可自由使用、修改與散佈。", SS_LEFT, 134, 140, 600, 26, 0, R_TEXT, &g_fontBig);   // 固定折行
+        Mk(5, L"STATIC", L"專案網址：", SS_LEFT, 40, 180, 92, 26, 0, R_LABEL, &g_fontBig);
+        Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw\">https://github.com/mybobtw</a>", WS_TABSTOP, 134, 180, 600, 26, 991, R_TEXT, &g_fontBig);
+        { HWND hl = Mk(4, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL, 24, 104, 752, 464, ID_HELP);
+          LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = S(150); ListView_InsertColumn(hl, 0, &c);
+          c.pszText = (LPWSTR)L"說明"; c.cx = S(575); ListView_InsertColumn(hl, 1, &c);
           const wchar_t* rows[][2] = {
             { L"已連線（綠）", L"網卡已啟用，且已連上網路" },
             { L"未連線（橘）", L"網卡已啟用，但沒連上網路（網路線拔除、未連上 Wi-Fi）" },
@@ -1123,10 +1567,14 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             { L"排程", L"由 Windows 工作排程器執行（\\NicSwitch\\Sched_編號），程式不需常駐" },
             { L"排程動作", L"套用方案、啟用網卡、停用網卡；可建立多筆，每日或每週" },
             { L"錯過排程", L"睡眠或關機而錯過時，開機或喚醒後補跑；結果記於 nic-switch_x64.log" },
-            { L"設定檔", L"與 exe 同資料夾的 nic-switch_x64.xml" } };
+            { L"設定檔", L"與 exe 同資料夾的 nic-switch_x64.xml" },
+            { L"佈景主題", L"右上角下拉選單切換 10 組配色，立即生效並記錄於設定檔" } };
           for (int r = 0; r < (int)(sizeof rows / sizeof rows[0]); r++) { LVITEMW it{}; it.mask = LVIF_TEXT; it.iItem = r; it.pszText = (LPWSTR)rows[r][0]; ListView_InsertItem(hl, &it);
               ListView_SetItemText(hl, r, 1, (LPWSTR)rows[r][1]); } }
-        g_status = Mk(-1, L"STATIC", L"就緒", SS_LEFT | WS_VISIBLE, 10, 536, 740, 24, ID_STATUS);
+        g_status = Mk(-1, L"STATIC", L"就緒", SS_LEFT | SS_CENTERIMAGE | WS_VISIBLE, 16, 586, 768, 24, ID_STATUS);
+        for (auto& t : THEMES) SendMessageW(H(ID_THEME), CB_ADDSTRING, 0, (LPARAM)t.name);
+        SendMessageW(H(ID_THEME), CB_SETCURSEL, g_theme, 0);
+        ApplyDpi();
         AddItems(ID_S_ACT, { L"套用方案", L"啟用網卡", L"停用網卡" });
         AddItems(ID_S_MODE, { L"每日", L"每週" });
         AddItems(ID_S_DAY, { L"週日", L"週一", L"週二", L"週三", L"週四", L"週五", L"週六" });
@@ -1136,68 +1584,61 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         SendMessageW(H(ID_S_EN), BM_SETCHECK, BST_CHECKED, 0); SetWindowTextW(H(ID_S_HH), L"8"); SetWindowTextW(H(ID_S_MM), L"0");
         SendMessageW(H(ID_O_AUTO), BM_SETCHECK, AutoGet(), 0);
         EnableWindow(H(ID_S_DAY), FALSE);
-        EnumChildWindows(h, [](HWND c, LPARAM) -> BOOL { SendMessageW(c, WM_SETFONT, (WPARAM)g_font, TRUE); return TRUE; }, 0);
-        for (auto& c : g_ctl) if (c.second == 5) SendMessageW(c.first, WM_SETFONT, (WPARAM)g_fontBig, TRUE);   // 版權頁字型加大一級（16px）
         RefreshNics(true); RefreshSchedList(); ShowPage(0);
         g_nid = { sizeof g_nid }; g_nid.hWnd = h; g_nid.uID = 1; g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         g_nid.uCallbackMessage = WM_TRAY; g_nid.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)); wcscpy_s(g_nid.szTip, L"Nic Switch");
         Shell_NotifyIconW(NIM_ADD, &g_nid);
         SetTimer(h, ID_TM_POLL, 3000, nullptr); SetTimer(h, ID_TM_TRAF, 1000, nullptr); SetTimer(h, ID_TM_BLINK, 300, nullptr);
+        ApplyTheme();
         return 0; }
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: { PAINTSTRUCT ps; HDC pdc = BeginPaint(h, &ps); RECT rc; GetClientRect(h, &rc); Buffered(pdc, rc, [&](HDC dc) { PaintMain(dc, rc); }); EndPaint(h, &ps); return 0; }
+    case WM_LBUTTONDOWN: {   // 點輸入框外框（內距處）即取得焦點
+        POINT p{ (short)LOWORD(l), (short)HIWORD(l) }; int page = TabCtrl_GetCurSel(g_tab);
+        for (auto& c : g_ctl) { RECT r = SR(c.r); if (c.pg == page && c.kind == CK_EDIT && IsWindowEnabled(c.h) && PtInRect(&r, p)) SetFocus(c.h); }
+        return 0; }
+    case WM_DPICHANGED: {
+        g_dpi = HIWORD(w); ApplyDpi();
+        const RECT* s = (const RECT*)l; RECT r{ 0, 0, S(800), S(620) };
+        AdjustWindowRectExForDpi(&r, (DWORD)GetWindowLongW(h, GWL_STYLE), FALSE, 0, g_dpi);
+        SetWindowPos(h, nullptr, s->left, s->top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+        return 0; }
+    case WM_MEASUREITEM: ((MEASUREITEMSTRUCT*)l)->itemHeight = S(28); return TRUE;
+    case WM_DRAWITEM: {
+        auto d = (DRAWITEMSTRUCT*)l;
+        if (d->CtlType == ODT_COMBOBOX) {
+            if (d->itemState & ODS_COMBOBOXEDIT) { InvalidateRect(d->hwndItem, nullptr, FALSE); return TRUE; }   // 收合狀態由 CtlProc 繪製
+            bool sel = (d->itemState & ODS_SELECTED) != 0;
+            Fill(d->hDC, d->rcItem, sel ? T().accent : T().card);
+            wchar_t s[256] = L""; if ((int)d->itemID >= 0 && SendMessageW(d->hwndItem, CB_GETLBTEXTLEN, d->itemID, 0) < 256) SendMessageW(d->hwndItem, CB_GETLBTEXT, d->itemID, (LPARAM)s);
+            RECT t = d->rcItem; t.left += S(10);
+            Text(d->hDC, s, t, g_font, sel ? OnColor(T().accent) : T().text, DT_LEFT | DT_END_ELLIPSIS);
+            return TRUE;
+        }
+        if (d->CtlType == ODT_BUTTON) { DrawBtn(d); return TRUE; }
+        break; }
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = (HDC)w; const Ctl* c = FindCtl((HWND)l);
+        bool edit = c && c->kind == CK_EDIT;   // 停用中的輸入框也走這裡
+        bool onBg = edit || (c && c->pg < 0);
+        SetTextColor(dc, (HWND)l == g_status ? Ink(T().accent) : c && c->role == R_LABEL ? T().sub : T().text);
+        SetBkColor(dc, onBg ? T().bg : T().card);
+        return (LRESULT)(onBg ? g_brBg : g_brCard); }
+    case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: SetTextColor((HDC)w, T().text); SetBkColor((HDC)w, T().card); return (LRESULT)g_brCard;
+    case WM_CTLCOLORBTN: return (LRESULT)g_brCard;
     case WM_NOTIFY: {
         NMHDR* nh = (NMHDR*)l;
-        if ((nh->idFrom == 990 || nh->idFrom == 991) && (nh->code == NM_CLICK || nh->code == NM_RETURN)) {   // 版權頁連結：開啟預設瀏覽器
-            ShellExecuteW(h, L"open", ((NMLINK*)l)->item.szUrl, nullptr, nullptr, SW_SHOWNORMAL); return 0; }
-        if (nh->idFrom == ID_DETAIL && nh->code == NM_CUSTOMDRAW) {   // 加深列與欄隔線
-            auto cd = (NMLVCUSTOMDRAW*)l;
-            if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) return CDRF_NOTIFYPOSTPAINT;
-            if (cd->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
-                RECT rc; ListView_GetItemRect(nh->hwndFrom, (int)cd->nmcd.dwItemSpec, &rc, LVIR_BOUNDS);
-                { wchar_t kt[64] = L"", vt[128] = L""; int row = (int)cd->nmcd.dwItemSpec, ns = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
-                  ListView_GetItemText(nh->hwndFrom, row, 0, kt, 64); ListView_GetItemText(nh->hwndFrom, row, 1, vt, 128);
-                  if (wcscmp(kt, L"訊號強度") == 0 && ns >= 0 && ns < (int)g_nics.size() && g_nics[ns].sigLevel > 0) {   // 無線訊號：三角形＋文字畫在內容欄
-                      RECT vr = rc; vr.left += ListView_GetColumnWidth(nh->hwndFrom, 0); vr.bottom -= 1; FillRect(cd->nmcd.hdc, &vr, GetSysColorBrush(COLOR_WINDOW));
-                      DrawSig(cd->nmcd.hdc, vr, g_nics[ns].sigLevel, vt); } }
-                HPEN pn = CreatePen(PS_SOLID, 1, RGB(120,120,120)); HGDIOBJ old = SelectObject(cd->nmcd.hdc, pn);
-                int cx = ListView_GetColumnWidth(nh->hwndFrom, 0);
-                MoveToEx(cd->nmcd.hdc, rc.left, rc.bottom - 1, nullptr); LineTo(cd->nmcd.hdc, rc.right, rc.bottom - 1);
-                MoveToEx(cd->nmcd.hdc, rc.left + cx - 1, rc.top, nullptr); LineTo(cd->nmcd.hdc, rc.left + cx - 1, rc.bottom);
-                SelectObject(cd->nmcd.hdc, old); DeleteObject(pn);
+        if (nh->idFrom == 990 || nh->idFrom == 991) {   // 版權頁連結
+            if (nh->code == NM_CLICK || nh->code == NM_RETURN) { ShellExecuteW(h, L"open", ((NMLINK*)l)->item.szUrl, nullptr, nullptr, SW_SHOWNORMAL); return 0; }   // 開啟預設瀏覽器
+            if (nh->code == NM_CUSTOMDRAW) {   // 只改連結顏色，一般文字沿用 WM_CTLCOLORSTATIC
+                auto* cd = (NMCUSTOMDRAW*)l;
+                if (cd->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
+                if (cd->dwDrawStage == CDDS_ITEMPREPAINT) { if (GetTextColor(cd->hdc) != T().text) SetTextColor(cd->hdc, T().accent); return CDRF_NEWFONT; }
+                return CDRF_DODEFAULT;
             }
-            return CDRF_DODEFAULT;
         }
-        if (nh->idFrom == ID_LIST && nh->code == NM_CUSTOMDRAW) {
-            auto cd = (NMLVCUSTOMDRAW*)l;
-            if (cd->nmcd.dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
-            if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) return CDRF_NOTIFYSUBITEMDRAW;
-            if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && cd->iSubItem == 3 && cd->nmcd.dwItemSpec < g_nics.size()) {   // 清單只顯示文字（三角形在網卡參數表）
-                int lv = g_nics[cd->nmcd.dwItemSpec].sigLevel;
-                cd->clrText = lv == 1 ? RGB(0,140,40) : lv == 2 ? RGB(215,110,0) : RGB(200,30,30);
-                return CDRF_NEWFONT;
-            }
-            if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && (cd->iSubItem == 5 || cd->iSubItem == 6) && cd->nmcd.dwItemSpec < g_nics.size()) {
-                const Traf* tp = TrafOf(g_nics[cd->nmcd.dwItemSpec]); HDC dc = cd->nmcd.hdc; bool dn = cd->iSubItem == 5;
-                RECT rc; ListView_GetSubItemRect(g_list, (int)cd->nmcd.dwItemSpec, cd->iSubItem, LVIR_BOUNDS, &rc); rc.right -= 1; rc.bottom -= 1;
-                bool sel = (ListView_GetItemState(g_list, (int)cd->nmcd.dwItemSpec, LVIS_SELECTED) & LVIS_SELECTED) != 0;
-                HBRUSH bg = CreateSolidBrush(sel ? RGB(229,229,229) : RGB(255,255,255)); FillRect(dc, &rc, bg); DeleteObject(bg);
-                if (tp) {
-                    double bps = dn ? tp->down : tp->up, fr = log10(1 + bps) / 8.1; if (fr > 1) fr = 1;   // 對數刻度，滿格約 1 Gbps
-                    RECT br = rc; br.top += 3; br.bottom -= 3; br.right = br.left + (LONG)((rc.right - rc.left) * fr);
-                    HBRUSH b = CreateSolidBrush(dn ? RGB(160,215,170) : RGB(160,195,240)); FillRect(dc, &br, b); DeleteObject(b);
-                    RECT tr = rc; tr.left += 4; SetBkMode(dc, TRANSPARENT); SetTextColor(dc, dn ? RGB(0,110,30) : RGB(0,70,160));
-                    wstring t = FmtRate(bps); DrawTextW(dc, t.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                }
-                return CDRF_SKIPDEFAULT;
-            }
-            if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) && cd->iSubItem == 2 && cd->nmcd.dwItemSpec < g_nics.size()) {
-                const wstring& st = g_nics[cd->nmcd.dwItemSpec].status;
-                cd->clrText = st == L"已連線" ? RGB(0,140,40) : st == L"未連線" ? RGB(215,110,0) : RGB(120,120,120);
-                return CDRF_NEWFONT;
-            }
-            if (cd->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) { cd->clrText = GetSysColor(COLOR_WINDOWTEXT); return CDRF_NEWFONT; }   // 其他欄用一般顏色（clrText 會沿用上一欄，須重設）
-            return CDRF_DODEFAULT;
-        }
+        if (nh->code == NM_CUSTOMDRAW && (nh->idFrom == ID_LIST || nh->idFrom == ID_DETAIL || nh->idFrom == ID_S_LIST || nh->idFrom == ID_HELP)) return ListDraw(nh);
         if (nh->idFrom == ID_TAB && nh->code == TCN_SELCHANGE) ShowPage(TabCtrl_GetCurSel(g_tab));
         else if (nh->idFrom == ID_LIST && nh->code == LVN_COLUMNCLICK) {
             int c = ((NMLISTVIEW*)l)->iSubItem; if (c == g_sortCol) g_sortAsc = !g_sortAsc; else { g_sortCol = c; g_sortAsc = true; }
@@ -1216,28 +1657,13 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         else if (nh->idFrom == ID_LIST && nh->code == LVN_ITEMCHANGED && (((NMLISTVIEW*)l)->uChanged & LVIF_STATE)) ShowDetail();
         return 0; }
-    case WM_DRAWITEM: {
-        auto d = (DRAWITEMSTRUCT*)l;
-        if (d->CtlType == ODT_TAB) {
-            wchar_t t[32]; TCITEMW ti{}; ti.mask = TCIF_TEXT; ti.pszText = t; ti.cchTextMax = 32; TabCtrl_GetItem(g_tab, d->itemID, &ti);
-            COLORREF c = g_tabClr[d->itemID % 6]; bool sel = (d->itemState & ODS_SELECTED) != 0;
-            if (!sel) c = RGB((GetRValue(c) + 255 * 2) / 3, (GetGValue(c) + 255 * 2) / 3, (GetBValue(c) + 255 * 2) / 3);
-            HBRUSH b = CreateSolidBrush(c); FillRect(d->hDC, &d->rcItem, b); DeleteObject(b);
-            SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, sel ? RGB(255,255,255) : RGB(30,30,30));
-            DrawTextW(d->hDC, t, -1, &d->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            return TRUE;
-        }
-        if (d->CtlType == ODT_BUTTON) { DrawBtn(d); return TRUE; }
-        break; }
-    case WM_CTLCOLORSTATIC: {
-        HDC dc = (HDC)w; SetBkMode(dc, TRANSPARENT);
-        bool cp = false; for (HWND x : g_cpText) if (x == (HWND)l) cp = true;
-        bool cl = false; for (auto& c : g_ctl) if (c.second == 5 && c.first == (HWND)l) cl = true;   // 版權頁：標籤深褐、內容黑
-        SetTextColor(dc, (HWND)l == g_status ? RGB(180,60,0) : cp ? RGB(0,0,0) : cl ? RGB(130,50,20) : RGB(20,60,140));
-        return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
     case WM_COMMAND: {
         int id = LOWORD(w), ev = HIWORD(w);
         switch (id) {
+        case ID_THEME: if (ev == CBN_SELCHANGE) {
+            int i = (int)SendMessageW(H(ID_THEME), CB_GETCURSEL, 0, 0); if (i < 0 || i >= THEME_N || i == g_theme) break;
+            g_theme = i; ApplyTheme();
+            SetStatus(SaveTheme() ? L"已套用佈景主題：" + wstring(T().name) : wstring(L"佈景主題已套用，但設定檔無法寫入")); } break;
         case ID_BTN_REFRESH: RefreshNics(true); SetStatus(L"已重新整理"); break;
         case ID_BTN_APPLY: case ID_BTN_ENABLE: case ID_BTN_DISABLE: {
             int s = SelNic(); if (s < 0 || s >= (int)g_nics.size()) { SetStatus(L"請先選取網卡"); break; }
@@ -1313,24 +1739,38 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+static void UiInit() {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    g_dpi = GetDpiForSystem();
+    INITCOMMONCONTROLSEX ic{ sizeof ic, ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES | ICC_LINK_CLASS }; InitCommonControlsEx(&ic);
+    ULONG_PTR tok; Gdiplus::GdiplusStartupInput in; Gdiplus::GdiplusStartup(&tok, &in, nullptr);   // GDI+ 保持開啟至程式結束
+}
+static HWND CreateMain(HINSTANCE hi) {
+    WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = hi; wc.lpszClassName = L"NicSwitch";
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1));
+    RegisterClassW(&wc);
+    const DWORD st = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+    RECT r{ 0, 0, S(800), S(620) }; AdjustWindowRectExForDpi(&r, st, FALSE, 0, g_dpi);
+    HWND w = CreateWindowW(L"NicSwitch", (L"網卡切換工具 " + wstring(APP_VER)).c_str(), st,
+        CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, hi, nullptr);
+    if (w) {   // 視窗所在螢幕的 DPI 可能與系統 DPI 不同（WM_CREATE 已更新 g_dpi）
+        RECT n{ 0, 0, S(800), S(620) }; AdjustWindowRectExForDpi(&n, st, FALSE, 0, g_dpi);
+        SetWindowPos(w, nullptr, 0, 0, n.right - n.left, n.bottom - n.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    return w;
+}
+
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    INITCOMMONCONTROLSEX ic{ sizeof ic, ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES | ICC_LINK_CLASS }; InitCommonControlsEx(&ic);
     wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); g_cfg = p; g_cfg = g_cfg.substr(0, g_cfg.find_last_of(L'\\')) + L"\\nic-switch_x64.xml";
     LoadCfg();
     { int ac = 0; wchar_t** av = CommandLineToArgvW(GetCommandLineW(), &ac); vector<wstring> args;
       for (int i = 1; av && i < ac; i++) args.push_back(av[i]);
       int rc = RunCli(args); if (rc >= 0) { CliFinish(); return rc; }
     }
+    UiInit();
     CheckEnv();
-    g_font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
-    g_fontBig = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
-    WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = hi; wc.lpszClassName = L"NicSwitch";
-    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE); wc.hCursor = LoadCursorW(nullptr, IDC_ARROW); wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1));
-    RegisterClassW(&wc);
-    RECT r{ 0, 0, 760, 570 }; AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
-    HWND w = CreateWindowW(L"NicSwitch", (L"網卡切換工具 " + wstring(APP_VER)).c_str(), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, hi, nullptr);
+    HWND w = CreateMain(hi);
     if (!w) return 1;
     if (!wcsstr(cmd, L"--tray")) ShowWindow(w, SW_SHOW);
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { if (!IsDialogMessageW(w, &m)) { TranslateMessage(&m); DispatchMessageW(&m); } }
