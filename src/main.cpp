@@ -1496,16 +1496,16 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         Mk(-1, L"STATIC", L"佈景主題", SS_LEFT | SS_CENTERIMAGE | WS_VISIBLE, 542, 10, 64, 32, 0, R_LABEL);
         Mk(-1, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_VISIBLE, 614, 10, 170, 260, ID_THEME);
         // page 0
-        g_list = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 24, 104, 752, 186, ID_LIST);
+        g_list = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 24, 104, 752, 261, ID_LIST);
         const wchar_t* cn[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" }; int cw[] = { 110, 50, 70, 150, 125, 95, 95, 170 };
         for (int i = 0; i < 8; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = S(cw[i]); ListView_InsertColumn(g_list, i, &c); }
-        Lbl(0, L"套用方案：", 24, 300, 76); Cmb(0, 102, 300, 170, ID_APPLYSEL);
-        Btn(0, L"套用方案", 284, 300, 110, ID_BTN_APPLY, BK_PRIMARY);
-        Btn(0, L"啟用網卡", 404, 300, 110, ID_BTN_ENABLE, BK_OK);
-        Btn(0, L"停用網卡", 524, 300, 110, ID_BTN_DISABLE, BK_DEL);
-        Btn(0, L"重新整理", 666, 300, 110, ID_BTN_REFRESH, BK_SLATE);
-        Mk(0, L"STATIC", L"網卡參數", SS_LEFT | SS_CENTERIMAGE, 24, 338, 200, 26, 0, R_TEXT, &g_head);
-        { HWND dl = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL, 24, 366, 752, 202, ID_DETAIL);
+        Lbl(0, L"套用方案：", 24, 375, 76); Cmb(0, 102, 375, 170, ID_APPLYSEL);
+        Btn(0, L"套用方案", 284, 375, 110, ID_BTN_APPLY, BK_PRIMARY);
+        Btn(0, L"啟用網卡", 404, 375, 110, ID_BTN_ENABLE, BK_OK);
+        Btn(0, L"停用網卡", 524, 375, 110, ID_BTN_DISABLE, BK_DEL);
+        Btn(0, L"重新整理", 666, 375, 110, ID_BTN_REFRESH, BK_SLATE);
+        Mk(0, L"STATIC", L"網卡參數", SS_LEFT | SS_CENTERIMAGE, 24, 413, 200, 26, 0, R_TEXT, &g_head);
+        { HWND dl = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL, 24, 441, 752, 127, ID_DETAIL);
           LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = S(140); ListView_InsertColumn(dl, 0, &c);
           c.pszText = (LPWSTR)L"內容"; c.cx = S(585); ListView_InsertColumn(dl, 1, &c); }
         // page 1
