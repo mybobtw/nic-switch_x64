@@ -1,8 +1,16 @@
 # 異動紀錄
 
-日期為 2026-12-18 至 2026-12-19。版本號為建置時間 `YYYYMMDD_HHMMSS`。
+日期為 2026-12-18 至 2026-12-23。版本號為建置時間 `YYYYMMDD_HHMMSS`。
 
-## 20261219_115802（Release `v20261219_115802`）
+## 20261223_150800（Release `v20261223_150800`）
+- **版權頁**：移除「作者」列，其餘列上移
+- **檔案資訊**：新增 `CompanyName`、`InternalName`、`LegalCopyright`
+- **數位簽章**：以自簽憑證 `CN=nic-switch_x64` 簽章（SHA-256，DigiCert 時間戳記）
+- **SHA-256**：`7ee5f01527644565d6bb02e26e012dd3709e2baaaccdd118eb5c170999eca85a`（Release 附 `nic-switch_x64.exe.sha256`）
+- **建置**：`build.bat` 不再使用 PowerShell（版本號改由 `tools/timestamp.cpp` 產生）、以 `vswhere` 尋找 Visual Studio、自動簽章與產生雜湊；移除 `tools/make-ico.ps1`；`network-tree.svg` 移至 `res/`
+- 版權頁畫面效果待使用者驗證
+
+## 20261219_115802（已被取代）
 - **版權頁標誌**：右下角加入 bob.tw 標誌（PNG 內嵌於 exe 資源，GDI+ 以視窗底色合成，底色融入）
 - 畫面效果待使用者驗證
 

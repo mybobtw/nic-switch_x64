@@ -12,6 +12,9 @@ BEGIN
   BEGIN
     BLOCK "040404B0"
     BEGIN
+      VALUE "CompanyName", "mybobtw"
+      VALUE "InternalName", "nic-switch_x64"
+      VALUE "LegalCopyright", "Copyright (C) 2026 mybobtw"
       VALUE "FileDescription", "網卡切換工具"
       VALUE "FileVersion", VER_STR
       VALUE "ProductName", "nic-switch_x64"

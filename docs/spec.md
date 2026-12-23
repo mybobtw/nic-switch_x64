@@ -71,7 +71,7 @@
 ## 9. 版本與建置
 - 版本：`YYYYMMDD_HHMMSS`（建置時間）寫入 `VERSIONINFO` 的 `FileVersion`、`ProductVersion`；數字欄位拆為 `YYYY,MMDD,HHMM,SS`。
 - 輸出檔名固定為 `nic-switch_x64.exe`，不含版本號。
-- 建置腳本：`build.bat`（`rc` 編資源 → `cl` 編譯）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
+- 建置腳本：`build.bat`（`rc` 編資源 → `cl` 編譯 → `signtool` 簽章 → `certutil` 產生 SHA-256）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
 
 ## 10. 與 `AGENTS.md` 規範對照
 | 條 | 要求 | 實作 | 備註 |
@@ -88,4 +88,5 @@
 | 10 | 排程啟用時關閉視窗縮到系統匣 | 是 | 最小化一律縮到系統匣 |
 | 11 | 開機啟動並隱藏到系統匣 | 是 | |
 | 12 | 檔案版本／產品版本用時間戳記、檔名固定 | 是 | |
-| 13 | 推送 GitHub | 是 | 公開儲存庫 `nic-switch_x64`；執行檔只在 Releases 發佈 |
+| 13 | 數位簽章 | 自簽憑證 `CN=nic-switch_x64` + 時間戳記 | 其他電腦不信任此憑證 |
+| 14 | 推送 GitHub | 是 | 公開儲存庫 `nic-switch_x64`；執行檔只在 Releases 發佈 |

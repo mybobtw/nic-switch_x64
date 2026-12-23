@@ -1,10 +1,12 @@
 # 使用說明
 
 ## 1. 取得與建置
-```powershell
+```bat
 .\build.bat
 ```
-- 需 Visual Studio（MSVC，x64）。`build.bat` 內寫死路徑 `C:\Program Files\Microsoft Visual Studio\18\Community`，版本不同請修改。
+- 需 Visual Studio 或 Build Tools（MSVC x64、Windows SDK）；`build.bat` 以 `vswhere` 自動尋找。
+- 簽章：需 `CurrentUser\My` 內有主體 `nic-switch_x64` 的程式碼簽章憑證；沒有時先執行 `set NOSIGN=1` 略過。
+- 同時產出 `build\nic-switch_x64.exe.sha256`。
 - 產出 `build\nic-switch_x64.exe`（單一執行檔，GUI 與 CLI 共用）。
 - 版本號為建置時間 `YYYYMMDD_HHMMSS`：右鍵 exe → 內容 → 詳細資料 →「檔案版本」可見。
 
@@ -52,7 +54,7 @@
 
 ### 3.5 說明與版權
 - 「說明」頁：狀態顏色、訊號、Wi-Fi、流量等對照表。
-- 「版權」頁：作者、授權說明、專案網址（可點擊），右下角顯示標誌；字型 16px。
+- 「版權」頁：授權說明、專案網址（可點擊），右下角顯示標誌；字型 16px。
 
 ### 3.6 系統匣
 - 最小化：隱藏到系統匣。
@@ -62,9 +64,9 @@
 ## 4. 命令列
 需在系統管理員終端機使用（變更網卡與排程需要）。支援輸出轉向（`>`、`>>`、管線）。
 
-注意：`nic-switch_x64.exe` 是視窗（GUI）程式，終端機不會等它跑完，也拿不到結束代碼；要等待可用 `Start-Process .\nic-switch_x64.exe -Wait -NoNewWindow -ArgumentList "list"`。互動時程式輸出結束後會自動補送一次 Enter，讓提示字元重繪。
+注意：`nic-switch_x64.exe` 是視窗（GUI）程式，終端機不會等它跑完，也拿不到結束代碼；要等待可用 `start /wait "" nic-switch_x64.exe list`（命令提示字元）。互動時程式輸出結束後會自動補送一次 Enter，讓提示字元重繪。
 
-```powershell
+```bat
 .\nic-switch_x64.exe list --json
 .\nic-switch_x64.exe show --nic "乙太網路"
 .\nic-switch_x64.exe apply --nic "乙太網路" --profile 2
@@ -99,10 +101,12 @@
 | 流量欄空白 | 只有「已連線」的網卡才顯示流量 |
 | 雙擊網卡沒有反應 | 只有「無線」網卡可雙擊；已停用的先按「啟用網卡」 |
 | Wi-Fi 連線逾時 | 密碼可能錯誤（新建的設定會自動移除），或訊號太弱；已儲存的網路請確認 Windows 內的密碼正確 |
-| 終端機輸出夾雜提示字元 | 視窗程式的特性；用 `Start-Process ... -Wait -NoNewWindow` 執行，或把輸出轉向到檔案 |
+| 終端機輸出夾雜提示字元 | 視窗程式的特性；用 `start /wait` 執行，或把輸出轉向到檔案 |
 
 ## 8. 發佈與更新
 - 執行檔只在 GitHub 儲存庫的 Releases 頁發佈（`nic-switch_x64.exe` 單一檔案），儲存庫中不含執行檔。
 - 更新時：關閉執行中的程式（系統匣右鍵 →「結束」）→ 用新檔覆蓋舊檔；設定檔 `nic-switch_x64.xml` 在同資料夾，會被保留。
 - 舊版（檔名 `nic-switch`）的設定檔 `nic-switch.xml` 需改名為 `nic-switch_x64.xml` 才會被讀取。
+- 下載後核對雜湊：`certutil -hashfile nic-switch_x64.exe SHA256`，與 `.sha256` 檔比對。
+- 簽章為自簽憑證，其他電腦會顯示「不受信任的發行者」。
 - 想確認版本：右鍵 exe → 內容 → 詳細資料 →「檔案版本」，或執行 `nic-switch_x64.exe version`。

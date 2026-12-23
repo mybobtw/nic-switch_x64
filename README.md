@@ -20,7 +20,8 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 
 | 檔案 | 用途 |
 |---|---|
-| `nic-switch_x64.exe` | 單一執行檔：視窗（GUI）與命令列（CLI）共用 |
+| `nic-switch_x64.exe` | 單一執行檔：視窗（GUI）與命令列（CLI）共用（自簽章） |
+| `nic-switch_x64.exe.sha256` | SHA-256 雜湊值 |
 
 ## 快速使用
 
@@ -28,7 +29,7 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 
 **命令列**（系統管理員終端機）：
 
-```powershell
+```bat
 .\nic-switch_x64.exe /?                                     # 說明
 .\nic-switch_x64.exe list                                   # 列出網卡
 .\nic-switch_x64.exe apply --nic "乙太網路" --profile 2     # 套用方案
@@ -40,9 +41,9 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 
 ## 從原始碼建置
 
-需要 Visual Studio（MSVC，x64）：
+需要 Visual Studio 或 Build Tools（MSVC，x64）。沒有 `nic-switch_x64` 簽章憑證時，先執行 `set NOSIGN=1`：
 
-```powershell
+```bat
 .\build.bat
 ```
 

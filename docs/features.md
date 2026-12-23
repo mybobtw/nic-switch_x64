@@ -11,7 +11,7 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 | 版本號 | 內嵌於 exe 的「檔案版本」「產品版本」，格式 `YYYYMMDD_HHMMSS`（建置時間）；視窗標題與「選項」頁也顯示 |
 | 設定檔 | exe 同資料夾 `nic-switch_x64.xml`（UTF-8） |
 | 記錄檔 | exe 同資料夾 `nic-switch_x64.log`（排程執行結果） |
-| 圖示 | `network-tree.svg` → `res\app.ico`（`tools\make-ico.ps1` 產生），用於 exe、視窗、系統匣、選項頁 logo |
+| 圖示 | `res\app.ico`（圖形來源 `res\network-tree.svg`），用於 exe、視窗、系統匣、選項頁 logo |
 | 實作方式 | 網卡清單：WMI `Win32_NetworkAdapter` + `GetAdaptersAddresses` + WLAN API；變更設定：`netsh`；排程：Windows 工作排程器（`schtasks`） |
 
 ## 2. 圖形介面（GUI）
@@ -84,7 +84,7 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 - 程式內說明表格：狀態顏色、訊號判斷、Wi-Fi 連線、流量欄與系統匣燈號、排序、自動更新、排程、設定檔位置。
 
 ### 2.6 版權
-- 顯示作者、授權說明（用於推廣指定網站者，不限形式，所有檔案可自由使用、修改與散佈）與「專案網址」（GitHub 個人頁）。
+- 顯示授權說明（用於推廣指定網站者，不限形式，所有檔案可自由使用、修改與散佈）與「專案網址」（GitHub 個人頁）。
 - 授權說明與專案網址是可點擊的連結（`SysLink` 控制項，滑鼠點擊或 Enter 以預設瀏覽器開啟）。版權頁字型為 16px（比全域 14px 大一級）。標籤深褐色、內容黑色。右下角顯示內嵌的標誌圖（透明底，與視窗底色融合）。
 
 ## 3. 系統匣與啟動行為
@@ -99,7 +99,7 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 所有功能皆可由命令列操作。需在**系統管理員**終端機執行。無參數則開啟視窗。結束代碼：0 成功、1 執行失敗、2 參數錯誤。
 程式是單一檔案 `nic-switch_x64.exe`（視窗與命令列共用）。它是視窗（GUI 子系統）程式：
 - 支援輸出轉向（`>`、`>>`、管線），輸出為 UTF-8 文字，例如 `.\nic-switch_x64.exe /? >> readme.txt`。
-- 終端機不會等它結束，也拿不到結束代碼；要等待請用 `Start-Process .\nic-switch_x64.exe -Wait -NoNewWindow -ArgumentList "list"`。
+- 終端機不會等它結束，也拿不到結束代碼；要等待請用 `start /wait "" nic-switch_x64.exe list`（命令提示字元）。
 - 互動時輸出結束後會自動補送一次 Enter，讓提示字元重繪。
 - `--help` 一次印完，不分頁。
 
@@ -152,7 +152,7 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 | `--help` | 說明 |
 
 範例：
-```powershell
+```bat
 .\nic-switch_x64.exe list --json
 .\nic-switch_x64.exe apply --nic "乙太網路" --profile 2
 .\nic-switch_x64.exe schedule-add --action disable --nic "乙太網路 2" --mode weekly --day fri --time 22:30
@@ -176,19 +176,18 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 ```
 nic-switch_x64/
 ├─ src/main.cpp          主程式（GUI、CLI、排程、網卡列舉）
-├─ res/app.rc, app.ico   版本資源與圖示
-├─ tools/make-ico.ps1    由 SVG 圖形產生 app.ico
-├─ network-tree.svg      logo 來源
-├─ build.bat             建置（產生版本號、rc、cl）
+├─ res/                  版本資源、圖示、logo、network-tree.svg
+├─ tools/timestamp.cpp   產生版本號
+├─ build.bat             建置（版本號、rc、cl、簽章、SHA-256）
 ├─ docs/                 文件（features.md、usage.md）
 └─ README.md
 ```
 
 ## 7. 建置
-```powershell
+```bat
 .\build.bat
 ```
-需要 Visual Studio（MSVC）；`build.bat` 內寫死 VS 路徑 `C:\Program Files\Microsoft Visual Studio\18\Community`，其他版本需修改。
+需要 Visual Studio 或 Build Tools（`vswhere` 自動尋找）。簽章憑證主體為 `nic-switch_x64`；無憑證時設 `NOSIGN=1`。
 
 ## 8. 已知限制
 - 網卡「已停用」以 `ConfigManagerErrorCode = 22` 判定；「未連線」涵蓋所有已啟用但未連上的情況。

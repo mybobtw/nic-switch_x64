@@ -612,7 +612,7 @@ static void CheckEnv() {
     wstring msg;
     wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH);
     if (GetFileAttributesW((wstring(sys) + L"\\netsh.exe").c_str()) == INVALID_FILE_ATTRIBUTES)
-        msg += L"缺少 netsh.exe。請以系統管理員執行 PowerShell：\r\nsfc /scannow\r\n\r\n";
+        msg += L"缺少 netsh.exe。請以系統管理員開啟「命令提示字元」執行：\r\nsfc /scannow\r\n\r\n";
     HANDLE t; TOKEN_ELEVATION te{}; DWORD n;
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) { GetTokenInformation(t, TokenElevation, &te, sizeof te, &n); CloseHandle(t); }
     if (!te.TokenIsElevated) {
@@ -1090,13 +1090,11 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         { HWND lg = Mk(3, L"STATIC", L"", SS_ICON, 40, 150, 128, 128, 0);
           SendMessageW(lg, STM_SETICON, (WPARAM)(HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, 128, 128, 0), 0); }
         // page 5：版權（標籤深褐色、內容黑色；授權說明固定兩行）
-        Mk(5, L"STATIC", L"作\u3000\u3000者：", SS_LEFT, 40, 54, 92, 26, 0);   // 以全形空白補成四字寬，左緣與冒號都對齊
-        g_cpText.push_back(Mk(5, L"STATIC", L"嘸用", SS_LEFT, 134, 54, 600, 26, 0));
-        Mk(5, L"STATIC", L"授權說明：", SS_LEFT, 40, 90, 92, 26, 0);
-        g_cpText.push_back(Mk(5, L"SysLink", L"凡用於推廣 <a href=\"https://web.ija.one\">https://web.ija.one</a> 者，形式不限，", WS_TABSTOP, 134, 90, 600, 26, 990));   // 可點擊的連結
-        g_cpText.push_back(Mk(5, L"STATIC", L"所有檔案皆可自由使用、修改與散佈。", SS_LEFT, 134, 112, 600, 26, 0));   // 固定折行
-        Mk(5, L"STATIC", L"專案網址：", SS_LEFT, 40, 154, 92, 26, 0);
-        g_cpText.push_back(Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw\">https://github.com/mybobtw</a>", WS_TABSTOP, 134, 154, 600, 26, 991));
+        Mk(5, L"STATIC", L"授權說明：", SS_LEFT, 40, 54, 92, 26, 0);
+        g_cpText.push_back(Mk(5, L"SysLink", L"凡用於推廣 <a href=\"https://web.ija.one\">https://web.ija.one</a> 者，形式不限，", WS_TABSTOP, 134, 54, 600, 26, 990));   // 可點擊的連結
+        g_cpText.push_back(Mk(5, L"STATIC", L"所有檔案皆可自由使用、修改與散佈。", SS_LEFT, 134, 76, 600, 26, 0));   // 固定折行
+        Mk(5, L"STATIC", L"專案網址：", SS_LEFT, 40, 118, 92, 26, 0);
+        g_cpText.push_back(Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw\">https://github.com/mybobtw</a>", WS_TABSTOP, 134, 118, 600, 26, 991));
         if (HBITMAP lb = LoadLogo()) {   // 右下角標誌
             BITMAP bi; GetObjectW(lb, sizeof bi, &bi);
             HWND lg = Mk(5, L"STATIC", L"", SS_BITMAP | SS_CENTERIMAGE, 740 - bi.bmWidth - 30, 500 - bi.bmHeight - 20, bi.bmWidth, bi.bmHeight, 0);

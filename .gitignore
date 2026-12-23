@@ -11,3 +11,8 @@ x64/
 Debug/
 Release/
 nic-switch_x64.log
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
