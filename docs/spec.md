@@ -26,6 +26,7 @@
 | 套用 DHCP | `netsh interface ip set address name="X" source=dhcp`、`... set dnsservers name="X" source=dhcp` |
 | 套用固定 IP | `netsh interface ip set address name="X" static IP MASK [GW]`；`set dnsservers ... static DNS1 primary validate=no`；`add dnsservers ... DNS2 index=2 validate=no` |
 | 排程 | `schtasks /Create /TN \NicSwitch\Sched_N /XML <檔> /F`、`/Delete ... /F`、`/Query /FO CSV /NH`（讀下次執行時間） |
+| 單一執行個體（GUI） | 具名 mutex `Global\NicSwitch_x64_Gui`；重複開啟時以 `FindWindowW` 找到主視窗，傳 `WM_APP+2` 要求帶出（置中、短暫 `HWND_TOPMOST`、`FlashWindowEx` 閃 5 次），再顯示提醒；`--tray` 重複啟動靜默結束；CLI 與 `--run-schedule` 不檢查 |
 | 開機啟動 | `HKCU\...\Run\NicSwitch` = `"<exe 路徑>" --tray` |
 | 設定檔 | MSXML6 讀取、程式自行輸出 XML |
 
