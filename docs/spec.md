@@ -36,7 +36,7 @@
 - 三角形圖示由程式自行繪製（字型缺少 △ 字元），只畫在「網卡參數」表的「訊號強度」列。
 
 ## 4.1 Wi-Fi 連線規格
-- 入口：GUI 雙擊無線網卡（`NM_DBLCLK`）；CLI `wifi-list`、`wifi-connect`、`wifi-disconnect`。
+- 入口：GUI 雙擊已啟用的無線網卡（`NM_DBLCLK`；已停用的網卡雙擊為啟用，有線網卡雙擊為停用）；CLI `wifi-list`、`wifi-connect`、`wifi-disconnect`。
 - 新增設定的範圍：開放網路（`open`/`none`）與 WPA2-個人（`WPA2PSK`，加密依網路預設為 AES 或 TKIP，`passPhrase` 8–64 字元，`protected=false` 由 Windows 加密保存）。
 - 不支援新增：企業（802.1X）、WPA3、隱藏網路、WEP；這些已儲存者仍可由 Windows 設定直接連線。
 - 安全性顯示：開放、WPA2-個人、WPA3-個人、WPA2-企業、WPA-企業、WPA-個人、加密。

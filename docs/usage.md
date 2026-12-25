@@ -111,5 +111,5 @@
 - 更新時：關閉執行中的程式（系統匣右鍵 →「結束」）→ 用新檔覆蓋舊檔；設定檔 `nic-switch_x64.xml` 在同資料夾，會被保留。
 - 舊版（檔名 `nic-switch`）的設定檔 `nic-switch.xml` 需改名為 `nic-switch_x64.xml` 才會被讀取。
 - 下載後核對雜湊：`certutil -hashfile nic-switch_x64.exe SHA256`，與 `.sha256` 檔比對。
-- 簽章為自簽憑證，其他電腦會顯示「不受信任的發行者」。
+- 簽章為自簽憑證，其他電腦會顯示「不受信任的發行者」。目前 Release `v20261225_113146` 未簽章。
 - 想確認版本：右鍵 exe → 內容 → 詳細資料 →「檔案版本」，或執行 `nic-switch_x64.exe version`。
