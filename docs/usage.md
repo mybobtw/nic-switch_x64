@@ -12,7 +12,7 @@
 
 ## 2. 啟動
 - 雙擊 `nic-switch_x64.exe`（會跳 UAC，需系統管理員權限）。程式已開啟時再執行一次，只會顯示提醒並帶出原視窗（移到螢幕中央、浮到最上層、閃爍 5 次）。
-- 啟動時自動檢查環境（`netsh.exe`、`iphlpapi.dll`、管理員權限）；缺少時跳出視窗並附修復指令。
+- 啟動時自動檢查環境（`netsh.exe`、`schtasks.exe`、`iphlpapi.dll`、`wlanapi.dll`、WMI 服務、管理員權限）；缺少時跳出視窗並附修復指令。
 - `nic-switch_x64.exe --tray`：啟動後直接隱藏到系統匣。
 
 ## 3. 視窗操作

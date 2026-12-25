@@ -198,7 +198,7 @@ nic-switch_x64/
 ├─ res/                  版本資源、圖示、logo、network-tree.svg
 ├─ tools/timestamp.cpp   產生版本號
 ├─ build.bat             建置（版本號、rc、cl、簽章、SHA-256）
-├─ docs/                 文件（features.md、usage.md、spec.md、differences.md、changelog.md）
+├─ docs/                 文件（features.md、usage.md、spec.md、architecture.md、differences.md、changelog.md）
 └─ README.md
 ```
 

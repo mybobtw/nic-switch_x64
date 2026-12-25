@@ -59,6 +59,7 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 | [使用說明](docs/usage.md) | 安裝、各頁籤操作、CLI 範例、疑難排解 |
 | [功能說明](docs/features.md) | 完整功能與 CLI 指令表、設定檔格式 |
 | [規格](docs/spec.md) | 資料來源、系統呼叫、排程規格、規範對照 |
+| [架構與重構紀錄](docs/architecture.md) | 模組架構、背景非同步模型、缺陷修補清單與驗證紀錄 |
 | [差異說明](docs/differences.md) | 與原始需求的差異、GUI／CLI 對照、版本演進 |
 | [異動紀錄](docs/changelog.md) | 各版本的異動與目前版本 |
 

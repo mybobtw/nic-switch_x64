@@ -28,7 +28,8 @@
 | 排程 | `schtasks /Create /TN \NicSwitch\Sched_N /XML <檔> /F`、`/Delete ... /F`、`/Query /FO CSV /NH`（讀下次執行時間） |
 | 單一執行個體（GUI） | 具名 mutex `Global\NicSwitch_x64_Gui`；重複開啟時以 `FindWindowW` 找到主視窗，傳 `WM_APP+2` 要求帶出（置中、短暫 `HWND_TOPMOST`、`FlashWindowEx` 閃 5 次），再顯示提醒；`--tray` 重複啟動靜默結束；CLI 與 `--run-schedule` 不檢查 |
 | 開機啟動 | `HKCU\...\Run\NicSwitch` = `"<exe 路徑>" --tray` |
-| 設定檔 | MSXML6 讀取、程式自行輸出 XML |
+| 設定檔 | MSXML6 讀取、程式自行輸出 UTF-8 XML（`SaveAll` 採暫存檔原子寫入；`SaveTheme` 就地修改 `/Config/Theme`） |
+| 背景非同步執行 | WMI 網卡輪詢、`netsh` 套用／啟用／停用、`schtasks` 查詢與同步、Wi-Fi 連線／中斷皆於背景執行緒執行，以 `WM_APP+3`～`WM_APP+7` 及 `WM_APP+20` 通知 UI 更新 |
 
 ## 4. 訊號強度規則
 - 僅無線網卡且已連線。
@@ -96,7 +97,7 @@
 ## 9. 版本與建置
 - 版本：`YYYYMMDD_HHMMSS`（建置時間）寫入 `VERSIONINFO` 的 `FileVersion`、`ProductVersion`；數字欄位拆為 `YYYY,MMDD,HHMM,SS`。
 - 輸出檔名固定為 `nic-switch_x64.exe`，不含版本號。
-- 建置腳本：`build.bat`（`rc` 編資源 → `cl` 編譯 → `signtool` 簽章 → `certutil` 產生 SHA-256）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
+- 建置腳本：`build.bat`（`rc` 編資源 → `cl` 編譯 `src/` 下全部 7 個 `.cpp` 模組 → `signtool` 簽章 → `certutil` 產生 SHA-256）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
 
 ## 10. 與 `AGENTS.md` 規範對照
 | 條 | 要求 | 實作 | 備註 |
