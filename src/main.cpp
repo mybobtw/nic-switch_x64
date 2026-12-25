@@ -10,7 +10,11 @@
 #include <objbase.h>
 #include <wbemidl.h>
 #include <wlanapi.h>
+#ifdef __INTELLISENSE__
+#include "../build/msxml6.tlh"   // 僅供 IntelliSense：#import 於建置時產生的標頭，實際編譯走下方 #import
+#else
 #import <msxml6.dll> rename_namespace("X")
+#endif
 #include <string>
 #include <vector>
 #include <map>
