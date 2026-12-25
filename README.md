@@ -61,3 +61,7 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 | [規格](docs/spec.md) | 資料來源、系統呼叫、排程規格、規範對照 |
 | [差異說明](docs/differences.md) | 與原始需求的差異、GUI／CLI 對照、版本演進 |
 | [異動紀錄](docs/changelog.md) | 各版本的異動與目前版本 |
+
+## 授權
+
+[MIT License](LICENSE)，Copyright (c) 2026 mybobtw。

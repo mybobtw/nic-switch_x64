@@ -1555,6 +1555,8 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         Mk(5, L"STATIC", L"所有檔案皆可自由使用、修改與散佈。", SS_LEFT, 134, 140, 600, 26, 0, R_TEXT, &g_fontBig);   // 固定折行
         Mk(5, L"STATIC", L"專案網址：", SS_LEFT, 40, 180, 92, 26, 0, R_LABEL, &g_fontBig);
         Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw\">https://github.com/mybobtw</a>", WS_TABSTOP, 134, 180, 600, 26, 991, R_TEXT, &g_fontBig);
+        Mk(5, L"STATIC", L"開源授權：", SS_LEFT, 40, 220, 92, 26, 0, R_LABEL, &g_fontBig);
+        Mk(5, L"SysLink", L"<a href=\"https://github.com/mybobtw/nic-switch_x64/blob/main/LICENSE\">MIT License</a>，Copyright (c) 2026 mybobtw", WS_TABSTOP, 134, 220, 600, 26, 992, R_TEXT, &g_fontBig);
         { HWND hl = Mk(4, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL, 24, 104, 752, 464, ID_HELP);
           LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)L"項目"; c.cx = S(150); ListView_InsertColumn(hl, 0, &c);
           c.pszText = (LPWSTR)L"說明"; c.cx = S(575); ListView_InsertColumn(hl, 1, &c);
@@ -1641,7 +1643,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CTLCOLORBTN: return (LRESULT)g_brCard;
     case WM_NOTIFY: {
         NMHDR* nh = (NMHDR*)l;
-        if (nh->idFrom == 990 || nh->idFrom == 991) {   // 版權頁連結
+        if (nh->idFrom >= 990 && nh->idFrom <= 992) {   // 版權頁連結
             if (nh->code == NM_CLICK || nh->code == NM_RETURN) { ShellExecuteW(h, L"open", ((NMLINK*)l)->item.szUrl, nullptr, nullptr, SW_SHOWNORMAL); return 0; }   // 開啟預設瀏覽器
             if (nh->code == NM_CUSTOMDRAW) {   // 只改連結顏色，一般文字沿用 WM_CTLCOLORSTATIC
                 auto* cd = (NMCUSTOMDRAW*)l;
