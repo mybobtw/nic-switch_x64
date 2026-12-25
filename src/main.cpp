@@ -47,6 +47,7 @@ enum { ID_TAB = 100, ID_LIST, ID_DETAIL, ID_HELP, ID_APPLYSEL, ID_BTN_APPLY, ID_
        ID_S_LIST, ID_S_ACT, ID_S_EN, ID_S_NIC, ID_S_PROF, ID_S_MODE, ID_S_DAY, ID_S_HH, ID_S_MM, ID_S_ADD, ID_S_UPD, ID_S_DEL,
        ID_O_AUTO, ID_STATUS, ID_THEME, ID_TM_POLL = 900, ID_TM_SCHED, ID_TM_TRAF, ID_TM_BLINK, ID_TRAY_SHOW = 950, ID_TRAY_EXIT };
 const UINT WM_TRAY = WM_APP + 1;
+const UINT WM_BRINGOUT = WM_APP + 2;   // 重複開啟時，第二個執行個體要求帶出主視窗
 
 struct Prof { wstring name, ip, mask, gw, dns1, dns2; bool dhcp = true; };
 struct Sched { int id = 0; bool en = true; int action = 0; wstring nic; int prof = 0, mode = 0, day = 1, hh = 8, mm = 0; };   // action: 0 套用方案 1 啟用網卡 2 停用網卡
@@ -738,6 +739,16 @@ static void AutoSet(bool on) {
 }
 static void ToTray() { ShowWindow(g_wnd, SW_HIDE); }
 static void FromTray() { ShowWindow(g_wnd, SW_RESTORE); ShowWindow(g_wnd, SW_SHOW); SetForegroundWindow(g_wnd); }
+// 重複開啟時的帶出效果：還原、移到所在螢幕中央、浮到最上層（不常駐置頂）、標題列與工作列閃爍
+static void BringOut() {
+    FromTray();
+    RECT r; GetWindowRect(g_wnd, &r); MONITORINFO mi{ sizeof mi };
+    GetMonitorInfoW(MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST), &mi);
+    int x = (mi.rcWork.left + mi.rcWork.right - (r.right - r.left)) / 2, y = (mi.rcWork.top + mi.rcWork.bottom - (r.bottom - r.top)) / 2;
+    SetWindowPos(g_wnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE);
+    SetWindowPos(g_wnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    FLASHWINFO f{ sizeof f, g_wnd, FLASHW_ALL, 5, 0 }; FlashWindowEx(&f);
+}
 static int SelNic() { return ListView_GetNextItem(g_list, -1, LVNI_SELECTED); }
 static int SelSch() { return ListView_GetNextItem(H(ID_S_LIST), -1, LVNI_SELECTED); }
 static void RefreshSchedList() {
@@ -1724,6 +1735,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == ID_TM_BLINK) { g_ph = !g_ph; TrayIconUpdate(); }
 
         return 0;
+    case WM_BRINGOUT: BringOut(); return 0;
     case WM_TRAY:
         if (l == WM_LBUTTONDBLCLK) FromTray();
         else if (l == WM_RBUTTONUP) {
@@ -1773,7 +1785,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     CreateMutexW(nullptr, FALSE, L"Global\\NicSwitch_x64_Gui");
     if (GetLastError() == ERROR_ALREADY_EXISTS || GetLastError() == ERROR_ACCESS_DENIED) {
         if (!wcsstr(cmd, L"--tray")) {   // 開機自啟重複時靜默結束
-            if (HWND o = FindWindowW(L"NicSwitch", nullptr)) { ShowWindow(o, SW_RESTORE); ShowWindow(o, SW_SHOW); SetForegroundWindow(o); }
+            if (HWND o = FindWindowW(L"NicSwitch", nullptr)) { DWORD pid = 0; GetWindowThreadProcessId(o, &pid); AllowSetForegroundWindow(pid); SendMessageTimeoutW(o, WM_BRINGOUT, 0, 0, SMTO_ABORTIFHUNG, 2000, nullptr); }
             MessageBoxW(nullptr, L"網卡切換工具已在執行中，不可重複開啟。\r\n（若看不到視窗，請點系統匣圖示）", L"網卡切換工具", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
         }
         return 0;
