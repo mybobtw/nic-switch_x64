@@ -560,7 +560,7 @@ static void ShowDetail() {
 }
 // 各欄寬依內容自動調整（至少容納標題）；下載／上傳每秒變動，用固定寬度避免跳動
 static void AutoCols() {
-    static const wchar_t* hd[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" };
+    static const wchar_t* hd[] = { L"網路卡名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" };
     HDC dc = GetDC(g_list); HGDIOBJ of = SelectObject(dc, g_bold);
     auto width = [&](HFONT f, const wchar_t* s) { SelectObject(dc, f); SIZE sz{}; GetTextExtentPoint32W(dc, s, (int)wcslen(s), &sz); return (int)sz.cx; };
     int w[8]; for (int i = 0; i < 8; i++) w[i] = width(g_bold, hd[i]) + S(24);   // 標題 + 排序箭頭
@@ -1497,7 +1497,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         Mk(-1, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_VISIBLE, 614, 10, 170, 260, ID_THEME);
         // page 0
         g_list = Mk(0, WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP, 24, 104, 752, 261, ID_LIST);
-        const wchar_t* cn[] = { L"名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" }; int cw[] = { 110, 50, 70, 150, 125, 95, 95, 170 };
+        const wchar_t* cn[] = { L"網路卡名稱", L"類型", L"狀態", L"訊號", L"IPv4", L"下載", L"上傳", L"說明" }; int cw[] = { 110, 50, 70, 150, 125, 95, 95, 170 };
         for (int i = 0; i < 8; i++) { LVCOLUMNW c{}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cn[i]; c.cx = S(cw[i]); ListView_InsertColumn(g_list, i, &c); }
         Lbl(0, L"套用方案：", 24, 375, 76); Cmb(0, 102, 375, 170, ID_APPLYSEL);
         Btn(0, L"套用方案", 284, 375, 110, ID_BTN_APPLY, BK_PRIMARY);
@@ -1557,6 +1557,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             { L"訊號顯示條件", L"僅無線網卡且已連線；其他情況留白" },
             { L"訊號百分比", L"Windows 回報的訊號品質（0–100）" },
             { L"無線網卡參數", L"選取無線網卡，網卡參數會顯示 SSID 與訊號強度（含三角形）" },
+            { L"雙擊網卡", L"已停用的啟用；有線網卡詢問後停用；已啟用的無線網卡開啟 Wi-Fi 視窗" },
             { L"連接 Wi-Fi", L"雙擊無線網卡：掃描附近網路並連線；已儲存的免密碼，新網路輸入密碼" },
             { L"Wi-Fi 狀態", L"已連線（綠）、已儲存（藍）、未儲存（橘，第一次連線）" },
             { L"流量欄", L"下載（綠）、上傳（藍）每秒更新，長條為對數刻度" },
@@ -1649,11 +1650,12 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (i == g_sortCol) hi.fmt |= g_sortAsc ? HDF_SORTUP : HDF_SORTDOWN; Header_SetItem(hd, i, &hi); }
         }
         else if (nh->idFrom == ID_S_LIST && nh->code == LVN_ITEMCHANGED && (((NMLISTVIEW*)l)->uChanged & LVIF_STATE) && (((NMLISTVIEW*)l)->uNewState & LVIS_SELECTED)) LoadSchedUi();
-        else if (nh->idFrom == ID_LIST && nh->code == NM_DBLCLK) {
-            int i = SelNic(); if (i >= 0 && i < (int)g_nics.size()) { Nic n = g_nics[i];
-                if (n.type != L"無線" || n.guid.empty()) SetStatus(L"雙擊連線僅適用於無線網卡");
-                else if (n.status == L"已停用") SetStatus(L"無線網卡已停用，請先按「啟用網卡」");
-                else ShowWifiDialog(h, n); }
+        else if (nh->idFrom == ID_LIST && nh->code == NM_DBLCLK) {   // 雙擊：已停用→啟用；有線→停用（先確認）；無線→Wi-Fi 視窗
+            int i = ((NMITEMACTIVATE*)l)->iItem; if (i >= 0 && i < (int)g_nics.size()) { Nic n = g_nics[i];
+                if (n.status == L"已停用") SendMessageW(h, WM_COMMAND, ID_BTN_ENABLE, 0);
+                else if (n.type == L"無線" && !n.guid.empty()) ShowWifiDialog(h, n);
+                else if (MessageBoxW(h, (L"停用「" + n.name + L"」？").c_str(), L"停用網卡", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+                    SendMessageW(h, WM_COMMAND, ID_BTN_DISABLE, 0); }
         }
         else if (nh->idFrom == ID_LIST && nh->code == LVN_ITEMCHANGED && (((NMLISTVIEW*)l)->uChanged & LVIF_STATE)) ShowDetail();
         return 0; }
