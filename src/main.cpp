@@ -1769,6 +1769,15 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
       for (int i = 1; av && i < ac; i++) args.push_back(av[i]);
       int rc = RunCli(args); if (rc >= 0) { CliFinish(); return rc; }
     }
+    // GUI 只允許一個執行個體（CLI 與排程執行不受限）；mutex 由系統在程式結束時釋放
+    CreateMutexW(nullptr, FALSE, L"Global\\NicSwitch_x64_Gui");
+    if (GetLastError() == ERROR_ALREADY_EXISTS || GetLastError() == ERROR_ACCESS_DENIED) {
+        if (!wcsstr(cmd, L"--tray")) {   // 開機自啟重複時靜默結束
+            if (HWND o = FindWindowW(L"NicSwitch", nullptr)) { ShowWindow(o, SW_RESTORE); ShowWindow(o, SW_SHOW); SetForegroundWindow(o); }
+            MessageBoxW(nullptr, L"網卡切換工具已在執行中，不可重複開啟。\r\n（若看不到視窗，請點系統匣圖示）", L"網卡切換工具", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+        }
+        return 0;
+    }
     UiInit();
     CheckEnv();
     HWND w = CreateMain(hi);
