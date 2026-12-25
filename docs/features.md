@@ -101,7 +101,7 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 - 最小化 → 隱藏到系統匣（不留工作列）。
 - 關閉視窗（X）：只要有任一筆排程啟用，縮到系統匣不結束；否則結束程式。
 - `--tray` 啟動：不顯示視窗，直接待命於系統匣。
-- 啟動時環境檢查：缺 `netsh.exe`、`iphlpapi.dll` 或未以系統管理員執行時，跳出視窗並附修復指令。
+- 啟動時環境檢查：缺 `netsh.exe`、`schtasks.exe`、`iphlpapi.dll`、`wlanapi.dll`、無法連線 WMI 或未以系統管理員執行時，跳出視窗並附修復指令。
 
 ## 4. 命令列（CLI）
 
@@ -186,11 +186,19 @@ Windows 網卡管理小工具。Win32 GUI + 命令列，MSVC x64 編譯。變更
 ## 6. 專案結構
 ```
 nic-switch_x64/
-├─ src/main.cpp          主程式（GUI、CLI、排程、網卡列舉）
+├─ src/
+│  ├─ common.h           共用資料結構、控制項 ID 與自訂訊息
+│  ├─ config.h / .cpp    XML 設定檔（原子寫入／就地更新主題）、開機自啟、記錄檔
+│  ├─ net.h / .cpp       WMI 網卡列舉、IP 參數、WLAN API、流量擷取、環境檢查
+│  ├─ sched.h / .cpp     Windows 工作排程器整合與排程執行
+│  ├─ theme.h / .cpp     10 組佈景主題、DPI 縮放、GDI/GDI+ 雙緩衝與控制項自繪
+│  ├─ cli.h / .cpp       命令列參數解析、輸出轉向與所有 CLI 指令
+│  ├─ wifi_dlg.h / .cpp  連接無線網路對話框（背景非同步連線／中斷）
+│  └─ main.cpp           主視窗介面、背景非同步工作派發、系統匣、單一執行個體
 ├─ res/                  版本資源、圖示、logo、network-tree.svg
 ├─ tools/timestamp.cpp   產生版本號
 ├─ build.bat             建置（版本號、rc、cl、簽章、SHA-256）
-├─ docs/                 文件（features.md、usage.md）
+├─ docs/                 文件（features.md、usage.md、spec.md、differences.md、changelog.md）
 └─ README.md
 ```
 

@@ -13,8 +13,8 @@ set VERNUM=%VER:~0,4%,%V2%,%V3%,%V4%
 set EXE=build\nic-switch_x64.exe
 del /q %EXE% %EXE%.sha256 2>nul
 rc /nologo /c65001 /dVER_NUM=%VERNUM% /dVER_STR=\"%VER%\" /fo build\app.res res\app.rc || exit /b 1
-cl /nologo /EHsc /O2 /utf-8 /DAPP_VER=L\"%VER%\" /Fo:build\ /Fe:%EXE% src\main.cpp build\app.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'" || exit /b 1
-del /q build\app.res build\main.obj build\msxml6.tlh build\msxml6.tli 2>nul
+cl /nologo /EHsc /O2 /utf-8 /DAPP_VER=L\"%VER%\" /Fo:build\ /Fe:%EXE% src\main.cpp src\config.cpp src\net.cpp src\sched.cpp src\theme.cpp src\cli.cpp src\wifi_dlg.cpp build\app.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTUAC:"level='requireAdministrator' uiAccess='false'" || exit /b 1
+del /q build\app.res build\*.obj build\msxml6.tlh build\msxml6.tli 2>nul
 rem 簽章：使用 CurrentUser\My 中主體為 nic-switch_x64 的憑證；沒有憑證時設 NOSIGN=1 略過
 if not "%NOSIGN%"=="1" signtool sign /q /s My /n nic-switch_x64 /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d nic-switch_x64 %EXE% || exit /b 1
 set SHA=
