@@ -1557,7 +1557,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             { L"訊號顯示條件", L"僅無線網卡且已連線；其他情況留白" },
             { L"訊號百分比", L"Windows 回報的訊號品質（0–100）" },
             { L"無線網卡參數", L"選取無線網卡，網卡參數會顯示 SSID 與訊號強度（含三角形）" },
-            { L"雙擊網卡", L"已停用的啟用；有線網卡詢問後停用；已啟用的無線網卡開啟 Wi-Fi 視窗" },
+            { L"雙擊網卡", L"已停用的啟用；有線網卡停用；已啟用的無線網卡開啟 Wi-Fi 視窗" },
             { L"連接 Wi-Fi", L"雙擊無線網卡：掃描附近網路並連線；已儲存的免密碼，新網路輸入密碼" },
             { L"Wi-Fi 狀態", L"已連線（綠）、已儲存（藍）、未儲存（橘，第一次連線）" },
             { L"流量欄", L"下載（綠）、上傳（藍）每秒更新，長條為對數刻度" },
@@ -1650,12 +1650,11 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (i == g_sortCol) hi.fmt |= g_sortAsc ? HDF_SORTUP : HDF_SORTDOWN; Header_SetItem(hd, i, &hi); }
         }
         else if (nh->idFrom == ID_S_LIST && nh->code == LVN_ITEMCHANGED && (((NMLISTVIEW*)l)->uChanged & LVIF_STATE) && (((NMLISTVIEW*)l)->uNewState & LVIS_SELECTED)) LoadSchedUi();
-        else if (nh->idFrom == ID_LIST && nh->code == NM_DBLCLK) {   // 雙擊：已停用→啟用；有線→停用（先確認）；無線→Wi-Fi 視窗
+        else if (nh->idFrom == ID_LIST && nh->code == NM_DBLCLK) {   // 雙擊：已停用→啟用；有線→停用；無線→Wi-Fi 視窗
             int i = ((NMITEMACTIVATE*)l)->iItem; if (i >= 0 && i < (int)g_nics.size()) { Nic n = g_nics[i];
                 if (n.status == L"已停用") SendMessageW(h, WM_COMMAND, ID_BTN_ENABLE, 0);
                 else if (n.type == L"無線" && !n.guid.empty()) ShowWifiDialog(h, n);
-                else if (MessageBoxW(h, (L"停用「" + n.name + L"」？").c_str(), L"停用網卡", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
-                    SendMessageW(h, WM_COMMAND, ID_BTN_DISABLE, 0); }
+                else SendMessageW(h, WM_COMMAND, ID_BTN_DISABLE, 0); }
         }
         else if (nh->idFrom == ID_LIST && nh->code == LVN_ITEMCHANGED && (((NMLISTVIEW*)l)->uChanged & LVIF_STATE)) ShowDetail();
         return 0; }
