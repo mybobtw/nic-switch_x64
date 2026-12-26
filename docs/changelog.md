@@ -2,7 +2,7 @@
 
 日期為 2026-12-18 至 2026-12-26。版本號為建置時間 `YYYYMMDD_HHMMSS`。
 
-## 20261226_235745（穩定性、安全性與架構重構版，本地建置，未發佈 Release）
+## 20261226_235745（Release `v20261226_235745`）
 - **穩定性與安全性強化**：
   - 解除 `append_log()` 對 `APP_DATA` 鎖的依賴（獨立以 `OnceLock` 快取記錄檔路徑），並於全專案統一改用毒化恢復鎖 `lock_app_data()`，徹底避免 panic hook 重入死結或 double panic
   - 主視窗與 Wi-Fi 對話框全面改用強型別 `mpsc::channel` 搭配無 payload 之 `PostMessageW(WM_APP_DRAIN / WM_APP_WIFI_DONE)` 排空背景結果，消除裸指標（`Box::into_raw`）與關窗回收 TOCTOU 競態
