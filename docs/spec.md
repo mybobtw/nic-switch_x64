@@ -7,9 +7,9 @@
 | 項目 | 內容 |
 |---|---|
 | 作業系統 | Windows（已在 Windows 11 上開發） |
-| 編譯器／架構 | MSVC，x64 |
+| 編譯器／架構 | Rust（`x86_64-pc-windows-msvc`）／MSVC 連結器，x64 |
 | 權限 | `requireAdministrator`（單一執行檔，GUI 與 CLI 共用） |
-| 相依 | `netsh.exe`、`schtasks.exe`、WMI、`iphlpapi.dll`、`wlanapi.dll`、GDI+（`gdiplus.dll`，載入內嵌標誌）、MSXML6、`uxtheme.dll`、`dwmapi.dll`（皆為 Windows 內建） |
+| 相依 | `netsh.exe`、`schtasks.exe`、WMI、`iphlpapi.dll`、`wlanapi.dll`、GDI+（`gdiplus.dll`）、`uxtheme.dll`、`dwmapi.dll`（皆為 Windows 內建；XML 解析改為純 Rust 實作，不依賴 MSXML6） |
 
 ## 3. 資料來源與系統呼叫
 | 用途 | 做法 |
@@ -27,9 +27,9 @@
 | 套用固定 IP | `netsh interface ip set address name="X" static IP MASK [GW]`；`set dnsservers ... static DNS1 primary validate=no`；`add dnsservers ... DNS2 index=2 validate=no` |
 | 排程 | `schtasks /Create /TN \NicSwitch\Sched_N /XML <檔> /F`、`/Delete ... /F`、`/Query /FO CSV /NH`（讀下次執行時間） |
 | 單一執行個體（GUI） | 具名 mutex `Global\NicSwitch_x64_Gui`；重複開啟時以 `FindWindowW` 找到主視窗，傳 `WM_APP+2` 要求帶出（置中、短暫 `HWND_TOPMOST`、`FlashWindowEx` 閃 5 次），再顯示提醒；`--tray` 重複啟動靜默結束；CLI 與 `--run-schedule` 不檢查 |
-| 開機啟動 | `HKCU\...\Run\NicSwitch` = `"<exe 路徑>" --tray` |
-| 設定檔 | MSXML6 讀取、程式自行輸出 UTF-8 XML（`SaveAll` 採暫存檔原子寫入；`SaveTheme` 就地修改 `/Config/Theme`） |
-| 背景非同步執行 | WMI 網卡輪詢、`netsh` 套用／啟用／停用、`schtasks` 查詢與同步、Wi-Fi 連線／中斷皆於背景執行緒執行，以 `WM_APP+3`～`WM_APP+7` 及 `WM_APP+20` 通知 UI 更新 |
+| 開機啟動 | Windows 工作排程器 `\NicSwitch\AutoStart`（`LogonTrigger` + `HighestAvailable`，執行 `"<exe>" --tray`，相容 UAC；同步清理舊版 `HKCU\...\Run\NicSwitch`） |
+| 設定檔 | 純 Rust UTF-8 XML 讀寫（`save_all` 與 `save_theme` 皆採含 PID／序號之唯一暫存檔 + `MoveFileExW` 原子取代，載入時對所有欄位進行範圍防護） |
+| 背景非同步執行 | WMI 網卡輪詢、`netsh` 套用／啟用／停用、Wi-Fi 連線／中斷皆於背景執行緒執行；全部 `schtasks` 查詢／同步與開機自動啟動檢查／設定由單一 `mpsc` 工作者執行緒循序處理，統一透過 `mpsc` 通道與無 payload 喚醒訊息（`WM_APP_DRAIN` / `WM_APP_WIFI_DONE`）通知 UI 更新 |
 
 ## 4. 訊號強度規則
 - 僅無線網卡且已連線。
@@ -39,15 +39,15 @@
 
 ## 4.1 Wi-Fi 連線規格
 - 入口：GUI 雙擊已啟用的無線網卡（`NM_DBLCLK`；已停用的網卡雙擊為啟用，有線網卡雙擊為停用）；CLI `wifi-list`、`wifi-connect`、`wifi-disconnect`。
-- 新增設定的範圍：開放網路（`open`/`none`）與 WPA2-個人（`WPA2PSK`，加密依網路預設為 AES 或 TKIP，`passPhrase` 8–64 字元，`protected=false` 由 Windows 加密保存）。
+- 新增設定的範圍：開放網路（`open`/`none`）與 WPA2-個人（`WPA2PSK`，加密依網路預設為 AES 或 TKIP，8–63 字元採用 `passPhrase`、64 位十六進位採用 `networkKey`，`protected=false` 由 Windows 加密保存）。
 - 不支援新增：企業（802.1X）、WPA3、隱藏網路、WEP；這些已儲存者仍可由 Windows 設定直接連線。
 - 安全性顯示：開放、WPA2-個人、WPA3-個人、WPA2-企業、WPA-企業、WPA-個人、加密。
-- 密碼處理：GUI 輸入後只傳給 WLAN API，使用後清除緩衝區；CLI `--password` 會留在命令列歷史。
+- 密碼處理：GUI 輸入與組裝之 WLAN Profile XML／UTF-16 緩衝區皆以 RAII `write_volatile` 清零；CLI `--password` 會留在命令列歷史。
 
 ## 5. 方案
 - 欄位：名稱、DHCP 或固定（IP、遮罩、閘道、DNS1、DNS2）。
 - 數量：預設 5 組，1–20 組。
-- 檢查：固定 IP 時 IP 與遮罩必須是有效 IPv4；閘道、DNS 可空，有填則須有效。
+- 檢查：固定 IP 時 IP 須為有效 IPv4，遮罩須為連續前導 1 位元的有效 IPv4 子網路遮罩；閘道、DNS 可空，有填則須有效（填寫其他 DNS 時須同時填寫慣用 DNS）。
 - 排程以方案「編號」參照；刪除方案時，參照到的排程自動調整（指向被刪者改為方案 1）。
 
 ## 6. 排程
@@ -65,7 +65,7 @@
 見 `features.md` 第 5 節。
 
 ## 7.1 佈景主題
-配色集中在 `src/theme.cpp` 的 `THEMES` 表。
+配色集中在 `src/theme.rs` 的 `THEMES` 表。
 
 | 主題 | 主背景 | 卡片 | 邊框 | 主要文字 | 輔助文字 | 強調色 |
 |---|---|---|---|---|---|---|
@@ -97,22 +97,23 @@
 ## 9. 版本與建置
 - 版本：`YYYYMMDD_HHMMSS`（建置時間）寫入 `VERSIONINFO` 的 `FileVersion`、`ProductVersion`；數字欄位拆為 `YYYY,MMDD,HHMM,SS`。
 - 輸出檔名固定為 `nic-switch_x64.exe`，不含版本號。
-- 建置腳本：`build.bat`（`rc` 編資源 → `cl` 編譯 `src/` 下全部 7 個 `.cpp` 模組 → `signtool` 簽章 → `certutil` 產生 SHA-256）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
+- 建置腳本：`build.bat`（載入 MSVC x64 環境 → `cargo build --release --target x86_64-pc-windows-msvc --offline`，由 `build.rs` 呼叫 `rc.exe` 編譯 `res/app.rc` 並嵌入 UAC 與 Common Controls v6 manifest → 複製至 `build\nic-switch_x64.exe` → `signtool` 簽章 → `certutil` 產生 SHA-256）。資源 `res/app.rc` 內含圖示（`app.ico`）與版權頁標誌（`logo.png`，RCDATA 內嵌，單一 exe）。
 
-## 10. 與 `AGENTS.md` 規範對照
+## 10. 與開發規範對照
 | 條 | 要求 | 實作 | 備註 |
 |---|---|---|---|
 | 1 | 說明、註解、回覆用正體中文 | UI、文件為正體中文 | CLI `--help` 依使用者要求為英文 |
 | 2 | 程式碼、指令、識別碼、錯誤訊息保持原樣 | 是 | |
 | 3 | `.md` 放 `\docs`（根目錄僅 `README.md`） | 是 | |
-| 4 | MSVC、x64 | 是 | |
+| 4 | Rust 開發、x64 架構 | 是（`x86_64-pc-windows-msvc`） | |
 | 5 | 啟動環境檢查並彈窗附安裝指令 | 檢查 `netsh.exe`、`schtasks.exe`、`iphlpapi.dll`、`wlanapi.dll`、WMI（`ROOT\CIMV2`）、管理員權限 | CLI 模式不彈窗 |
 | 6 | 完整 GUI | 是 | |
 | 7 | 標籤、頁籤、按鈕色彩區分 | 頁籤各色、按鈕依功能分色、標籤為主題輔助文字色 | 配色隨佈景主題 |
 | 8 | 全域字型 14px | 96 DPI 下字型高度 -14（像素），依 DPI 縮放 | 系統訊息方塊沿用系統字型 |
 | 9 | 每日／每週排程 | 是 | 由 Windows 工作排程器執行 |
 | 10 | 排程啟用時關閉視窗縮到系統匣 | 是 | 最小化一律縮到系統匣 |
-| 11 | 開機啟動並隱藏到系統匣 | 是 | |
-| 12 | 檔案版本／產品版本用時間戳記、檔名固定 | 是 | |
-| 13 | 數位簽章 | 自簽憑證 `CN=nic-switch_x64` + 時間戳記 | 其他電腦不信任此憑證 |
-| 14 | 推送 GitHub | 是 | 公開儲存庫 `nic-switch_x64`；執行檔只在 Releases 發佈 |
+| 11 | 開機啟動並隱藏到系統匣 | 是 | 透過 `\NicSwitch\AutoStart` 非同步管理 |
+| 12 | 單一執行個體防呆（不可重複執行） | 具名 Mutex `Global\NicSwitch_x64_Gui` | 重複啟動彈窗提醒並帶出原視窗 |
+| 13 | 檔案版本／產品版本用時間戳記、檔名固定 | 是（`YYYYMMDD_HHMMSS`、`nic-switch_x64.exe`） | |
+| 14 | Git 版本控制並推送 GitHub | 是 | 公開儲存庫 `nic-switch_x64`；執行檔於 Releases 發佈 |
+| 15 | 統一採用 `MIT License` | 根目錄提供 `LICENSE`，文件與版權頁標示授權 | |

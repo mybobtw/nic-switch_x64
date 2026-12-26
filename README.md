@@ -2,7 +2,7 @@
 
 Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套用事先設定的 IPv4 方案，並可排程自動切換。
 
-> Win32 GUI + 命令列（CLI）｜MSVC x64｜需系統管理員權限
+> Rust (MSVC x64)｜原生 Win32 GUI + 命令列（CLI）｜需系統管理員權限
 
 ## 功能
 
@@ -44,13 +44,17 @@ Windows 網卡管理小工具：查看與管理有線／無線網卡，一鍵套
 
 ## 從原始碼建置
 
-需要 Visual Studio 或 Build Tools（MSVC，x64）。沒有 `nic-switch_x64` 簽章憑證時，先執行 `set NOSIGN=1`：
+需要 Rust 工具鏈（`x86_64-pc-windows-msvc`）與 Visual Studio / Build Tools（MSVC x64 與 Windows SDK `rc.exe`）。沒有 `nic-switch_x64` 簽章憑證時，先執行 `set NOSIGN=1`：
 
 ```bat
 .\build.bat
 ```
 
-產出 `build\nic-switch_x64.exe`；檔案版本為建置時間 `YYYYMMDD_HHMMSS`。
+產出 `build\nic-switch_x64.exe`；檔案版本為建置時間 `YYYYMMDD_HHMMSS`。執行核心模組整合測試：
+
+```bat
+cargo test --offline
+```
 
 ## 文件
 

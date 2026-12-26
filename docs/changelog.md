@@ -1,6 +1,34 @@
 # 異動紀錄
 
-日期為 2026-12-18 至 2026-12-25。版本號為建置時間 `YYYYMMDD_HHMMSS`。
+日期為 2026-12-18 至 2026-12-26。版本號為建置時間 `YYYYMMDD_HHMMSS`。
+
+## 20261226_235745（穩定性、安全性與架構重構版，本地建置，未發佈 Release）
+- **穩定性與安全性強化**：
+  - 解除 `append_log()` 對 `APP_DATA` 鎖的依賴（獨立以 `OnceLock` 快取記錄檔路徑），並於全專案統一改用毒化恢復鎖 `lock_app_data()`，徹底避免 panic hook 重入死結或 double panic
+  - 主視窗與 Wi-Fi 對話框全面改用強型別 `mpsc::channel` 搭配無 payload 之 `PostMessageW(WM_APP_DRAIN / WM_APP_WIFI_DONE)` 排空背景結果，消除裸指標（`Box::into_raw`）與關窗回收 TOCTOU 競態
+  - 設定檔原子寫入 `atomic_write()` 與 `auto_set()` 暫存檔名加入 PID 與 `AtomicU64` 遞增序號，避免 GUI 與 CLI 並行寫入碰撞
+  - 補齊連續位元子網路遮罩驗證（`valid_mask()`）與 WPA2-PSK 密碼規則區分（8–63 字元 `passPhrase`／64 位 hex `networkKey`），並以 `ZeroingString`／`ZeroingWide` 清零全部含密碼的 XML 與 UTF-16 緩衝區
+- **效能與介面細節改善**：
+  - 開機自動啟動查詢（`WM_CREATE`）與切換（`ID_O_AUTO`）全面移入背景排程工作者非同步執行，不再阻塞 UI 主執行緒
+  - `ctl_proc` 與 `tab_proc` 視窗屬性鍵改為靜態 UTF-16 常數（零堆積配置）；`style_list` 防止切換主題時重複安裝子類別；`make_tray_icon` 修正為保留 32bpp 圖示 Alpha 通道
+- **結構拆分與測試擴充**：
+  - 將 `src/gui.rs` 拆分為 `src/gui/{mod,state,worker,pages}.rs` 四個子模組
+  - 擴充 `tests/core_tests.rs` 至 7 組測試（加上 `tests/gui_smoke.rs` 共 8 組），覆蓋遮罩連續性、WPA2 密碼規則、異常截斷 XML、CLI exit code `2` 與持鎖記錄不死結驗證；`cargo test --offline` 8/8 全部通過且 0 警告
+- **SHA-256**：`9e3ad639e7289cc2c1b9de1ee8b7d8b3fba0d65ecfd344a1a93ac7a86ecf98ad`
+
+## 20261226_105415（Rust 重寫版，已被取代，未發佈 Release）
+- **Rust（MSVC x64）全面改寫**：
+  - 以 Rust 2021 + 微軟官方 `windows 0.52` crate（原生 Win32 + GDI+ Flat API）+ `serde_json` 就地改寫全部模組，保留與原版一致的 6 頁籤介面、10 組佈景主題、高 DPI、系統匣雙燈、Wi-Fi 對話框、CLI 與 XML 設定檔相容性
+  - XML 設定檔讀寫改為純 Rust 實作（移除 MSXML6 COM 依賴），並透過 `build.rs` 內嵌 `VERSIONINFO`、`app.ico`、`logo.png`、UAC `requireAdministrator` 與 Common Controls v6 manifest
+  - 修補 `draw_text` 傳入空字串切片（`0x2` 懸空指標）導致 `user32!DrawTextW` 存取違規閃退之問題，並徹底消除 `MS` (`RefCell`) 在呼叫 `Shell_NotifyIconW`／視窗訊息期間的重入風險；加入 `panic::set_hook` 異常記錄與單一執行個體 `SetLastError(ERROR_SUCCESS)` 防護
+- **深度審查缺陷全面修補**：
+  - **開機自動啟動 UAC 相容**：改以 Windows 工作排程器 `\NicSwitch\AutoStart`（`LogonTrigger` + `HighestAvailable`）取代會被 UAC 阻擋的 `HKCU\Run` 機碼，並自動清理舊機碼；失敗時還原 UI 狀態並提示
+  - **排程並發競態與暫存檔碰撞修補**：GUI 所有工作排程器背景操作改由單一 `mpsc` 工作者執行緒循序處理並鎖定相關按鈕；排程 XML 暫存檔加入 `AtomicU64` 遞增序號
+  - **存檔與結束碼一致性**：GUI 與 CLI 全面檢查 `save_all()` 回傳值，失敗即還原記憶體並中止排程器寫入；`exec_schedule()` 依實際結果回傳 `0`/`1`/`2`，CLI `schedule-run` 同步輸出結果訊息
+  - **網路與輸入健壯性**：`apply_profile()` 擷取 `netsh` 輸出辨識「已啟用 DHCP」避免誤報失敗；拒絕留空 `dns1` 卻填 `dns2`；時間與數值輸入改為嚴格純數字驗證（GUI 編輯框加上 `ES_NUMBER`）；XML 載入對所有欄位夾限防負數越界；`save_theme()` 改為原子取代
+  - **Wi-Fi 對話框與資源清理**：補齊 `WM_DPICHANGED` 跨螢幕 DPI 重排、關窗時以 `PeekMessageW` 回收尚未派發的訊息物件、外部命令逾時主動 `TerminateProcess` 並排除結尾反斜線 `\` 與控制字元、`tab_proc` 改用視窗屬性取代共享 static
+- 本版未簽章；`cargo test --offline` 全部 6 組測試（含單一執行個體 Mutex 偵測與 4 秒真實視窗 GUI 冒煙測試）均已通過；管理員權限操作待使用者實機驗證
+- **SHA-256**：`5718d14e1c6c3b196f229e51b88f96022d6ef33966f0d7480a5ca9f1c834d9c9`
 
 ## 20261225_234652（本地建置，未發佈 Release）
 - **高優先缺陷修補**：
